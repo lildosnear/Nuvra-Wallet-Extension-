@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import EmailCodeScreen from './EmailCodeScreen'
 
 /* ── shared input row styles ── */
 const S = {
@@ -108,8 +109,18 @@ function StepCreateAccount({ onNext, onAlreadyHave }) {
   const [pw,      setPw]      = useState('')
   const [cf,      setCf]      = useState('')
   const [focusF,  setFocusF]  = useState(null)
+  const [error,   setError]   = useState('')
+  const [busy,    setBusy]    = useState(false)
 
-  const valid = email.includes('@') && pw.length >= 6 && cf === pw && cf.length >= 6
+  const valid = email.includes('@') && pw.length >= 8 && cf === pw
+
+  const attempt = async () => {
+    if (!valid || busy) return
+    setBusy(true); setError('')
+    const res = await onNext({ email, pw })
+    setBusy(false)
+    if (!res || !res.ok) setError((res && res.error) || 'The account could not be created. Try again.')
+  }
   const mismatch = cf.length > 0 && cf !== pw
 
   const fStyle = (name) => ({
@@ -181,13 +192,18 @@ function StepCreateAccount({ onNext, onAlreadyHave }) {
           />
         </div>
 
+        {error && (
+          <div style={{ marginTop:14, fontSize:12.5, lineHeight:1.5, color:'#FF8A5C',
+            fontFamily:'DM Sans,sans-serif' }}>{error}</div>
+        )}
+
       </div>
 
       {/* Footer */}
       <div style={{ padding:'16px 22px 32px', flexShrink:0 }}>
         <button
-          onClick={() => onNext({ email, pw })}
-          disabled={!valid}
+          onClick={attempt}
+          disabled={!valid || busy}
           style={{
             width:'100%', height:54, borderRadius:30,
             background: valid
@@ -200,7 +216,7 @@ function StepCreateAccount({ onNext, onAlreadyHave }) {
             boxShadow: valid ? '0 8px 24px rgba(236,100,29,0.35)' : 'none',
           }}
         >
-          Create Account
+          {busy ? 'Creating account…' : 'Create Account'}
         </button>
 
         <button
@@ -331,8 +347,10 @@ function StepReferral({ onNext, onSkip }) {
 /* ════════════════════════════════════════════
    ROOT SignUpScreen
 ════════════════════════════════════════════ */
-export default function SignUpScreen({ onDone, onBack, onLogin, onCredentials }) {
-  const [step, setStep] = useState(0) // 0 = create account, 1 = referral
+export default function SignUpScreen({ onDone, onBack, onLogin, onRegister, onVerifyCode, onResendCode, email }) {
+  const [step, setStep] = useState(0) // 0 = create account, 1 = email code, 2 = referral
+
+  const cls = (i) => `screen ${i === step ? 'active' : i < step ? 'left' : 'right'}`
 
   return (
     <>
@@ -346,17 +364,32 @@ export default function SignUpScreen({ onDone, onBack, onLogin, onCredentials })
       <div style={{ flex:1, position:'relative', overflow:'hidden' }}>
 
         {/* Step 0 — Create Account */}
-        <div className={`screen ${step === 0 ? 'active' : 'left'}`}
-          style={{ background:'#101010' }}>
+        <div className={cls(0)} style={{ background:'#101010' }}>
           <StepCreateAccount
-            onNext={(creds) => { if (onCredentials) onCredentials(creds); setStep(1) }}
+            onNext={async (creds) => {
+              const res = await onRegister(creds)
+              if (res && res.ok) setStep(1)
+              return res
+            }}
             onAlreadyHave={onLogin || onBack}
           />
         </div>
 
-        {/* Step 1 — Referral Code */}
-        <div className={`screen ${step === 1 ? 'active' : 'right'}`}
-          style={{ background:'#101010' }}>
+        {/* Step 1 — Email verification code */}
+        <div className={cls(1)} style={{ background:'#101010' }}>
+          <EmailCodeScreen
+            email={email}
+            onVerify={async (code) => {
+              const res = await onVerifyCode(code)
+              if (res && res.ok) setStep(2)
+              return res
+            }}
+            onResend={onResendCode}
+          />
+        </div>
+
+        {/* Step 2 — Referral Code */}
+        <div className={cls(2)} style={{ background:'#101010' }}>
           <StepReferral
             onNext={onDone}
             onSkip={onDone}

@@ -52,6 +52,12 @@ export function createApi(baseUrl = DEFAULT_API_URL) {
     fetchAccountShare: (token) => call('/api/v1/wallets/shares/account', { method: 'POST', token }),
     releaseNuvraShare: (token) => call('/api/v1/wallets/shares/nuvra/release', { method: 'POST', token }),
     rotateShares: (token, payload) => call('/api/v1/wallets/shares', { method: 'PUT', token, body: payload }),
+    resendVerifyEmail: (email) => call('/api/v1/auth/verify-email/resend', { method: 'POST', body: { email } }),
+    refresh: (refreshToken) => call('/api/v1/auth/refresh', { method: 'POST', body: { refreshToken } }),
+    passkeyRegisterOptions: (token, rpId) => call('/api/v1/auth/passkey/register/options', { method: 'POST', token, body: { rpId } }),
+    passkeyRegisterVerify: (token, response) => call('/api/v1/auth/passkey/register/verify', { method: 'POST', token, body: { response } }),
+    passkeyStepUpOptions: (token, rpId) => call('/api/v1/auth/passkey/verify/options', { method: 'POST', token, body: { rpId } }),
+    passkeyStepUpVerify: (token, response) => call('/api/v1/auth/passkey/verify', { method: 'POST', token, body: { response } }),
     requestGateCode: (token) => call('/api/v1/auth/email-code', { method: 'POST', token }),
     verifyGateCode: (token, code) => call('/api/v1/auth/email-code/verify', { method: 'POST', token, body: { code } }),
   }
@@ -61,6 +67,7 @@ export function createApi(baseUrl = DEFAULT_API_URL) {
 async function readRecord() { return (await storage.get(V2_KEY)) || null }
 async function writeRecord(record) { await storage.set(V2_KEY, record) }
 export async function hasSplitWallet() { return (await readRecord()) !== null }
+export async function splitWalletEmail() { const r = await readRecord(); return r ? r.email : null }
 export async function wipeSplitWalletLocal() { await storage.remove(V2_KEY) }
 
 async function wrapShare(share, secret, kdf) {

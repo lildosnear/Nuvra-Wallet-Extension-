@@ -25,6 +25,7 @@
     "https://rpc.gobob.xyz/*",
     "https://bob-sepolia.rpc.gobob.xyz/*",
     "https://mempool.space/*",
-    "https://rpc.testnet.arch.network/*"
+    "https://rpc.testnet.arch.network/*",
+    "http://localhost:8787/*"
   ]
 }

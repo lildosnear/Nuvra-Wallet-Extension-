@@ -1,14 +1,19 @@
 import React, { useState, useEffect, useRef } from 'react'
 import BottomNav from './components/BottomNav'
 import { WalletProvider } from './wallet/WalletContext'
-import { vaultExists, isUnlocked, createVault, importVault, verifyLogin, unlockWithPin } from './wallet/vault.js'
+import { vaultExists, isUnlocked, importVault, verifyLogin, unlockWithPin } from './wallet/vault.js'
+import {
+  hasSplitWallet, splitWalletEmail, createSplitWallet, unlockSplitWithPin,
+} from './wallet/vault2.js'
+import { getApi, saveAccount, registerPasskey } from './wallet/account.js'
 
 // Screens
 import OnboardingScreen from './screens/OnboardingScreen'
 import SignUpScreen     from './screens/SignUpScreen'
 import LoginScreen      from './screens/LoginScreen'
 import PinScreen        from './screens/PinScreen'
-import SeedScreen       from './screens/SeedScreen'
+import PasskeyScreen    from './screens/PasskeyScreen'
+import RecoveryScreen   from './screens/RecoveryScreen'
 import ImportScreen     from './screens/ImportScreen'
 import HomeScreen       from './screens/HomeScreen'
 import SendScreen       from './screens/SendScreen'
@@ -24,7 +29,11 @@ export default function App() {
   const [page,   setPage]   = useState('onboarding')
   const [booted, setBooted] = useState(false)
   const [pinMode, setPinMode] = useState('create') // create | unlock
-  const pendingCreds = useRef(null)
+  const [flowError, setFlowError] = useState('')
+  const pendingCreds = useRef(null)   // { email, pw }
+  const pendingTokens = useRef(null)  // backend session tokens
+  const vaultKind = useRef(null)      // 'split' | 'legacy'
+  const walletCreated = useRef(false)
   const pageRef = useRef('onboarding')
   const [navTab, setNavTab] = useState('home')
   // Track previous page for back navigation on sub-flows
@@ -33,13 +42,17 @@ export default function App() {
   // per the Figma design. Screens report via onSuccessView.
   const [navHidden, setNavHidden] = useState(false)
 
-  // Boot: a device with a vault goes straight to PIN unlock;
-  // a fresh device starts at onboarding.
+  // Boot: a device holding a wallet goes straight to PIN unlock.
+  // The split seed wallet is the current model; a device only
+  // vault from before accounts still unlocks the same way.
   useEffect(() => {
     let live = true
-    vaultExists().then((exists) => {
+    Promise.all([hasSplitWallet(), vaultExists()]).then(([split, legacy]) => {
       if (!live) return
-      if (exists) { setPinMode('unlock'); setPage('pin'); pageRef.current = 'pin' }
+      if (split || legacy) {
+        vaultKind.current = split ? 'split' : 'legacy'
+        setPinMode('unlock'); setPage('pin'); pageRef.current = 'pin'
+      }
       setBooted(true)
     })
     // When the vault locks (Log out or auto-lock) while the user is
@@ -95,11 +108,54 @@ export default function App() {
           </div>
         )}
 
-        {/* Sign Up */}
+        {/* Sign Up: account, email code, referral, then PIN creates
+            the wallet automatically */}
         {page === 'signup' && (
           <div className="screen active" style={{ background: '#101010' }}>
             <SignUpScreen
-              onCredentials={(creds) => { pendingCreds.current = creds }}
+              email={pendingCreds.current?.email || ''}
+              onRegister={async (creds) => {
+                pendingCreds.current = creds
+                try {
+                  const api = await getApi()
+                  await api.register(creds.email, creds.pw)
+                  return { ok: true }
+                } catch (e) {
+                  if (e.code === 'EMAIL_TAKEN') {
+                    // An earlier signup may have stopped before the
+                    // email was verified. If the password matches
+                    // that account, send a fresh code and continue.
+                    try {
+                      const api = await getApi()
+                      await api.login(creds.email, creds.pw)
+                    } catch (loginError) {
+                      if (loginError.code === 'EMAIL_UNVERIFIED') {
+                        const api = await getApi()
+                        await api.resendVerifyEmail(creds.email)
+                        return { ok: true }
+                      }
+                    }
+                    return { ok: false, error: 'An account with this email already exists. Log in instead.' }
+                  }
+                  return { ok: false, error: e.message }
+                }
+              }}
+              onVerifyCode={async (code) => {
+                const c = pendingCreds.current
+                try {
+                  const api = await getApi()
+                  const tokens = await api.verifyEmail(c.email, code)
+                  pendingTokens.current = tokens
+                  await saveAccount({ email: c.email, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken })
+                  return { ok: true }
+                } catch (e) {
+                  return { ok: false, error: e.message }
+                }
+              }}
+              onResendCode={async () => {
+                const api = await getApi()
+                await api.resendVerifyEmail(pendingCreds.current.email)
+              }}
               onDone={() => { setPinMode('create'); navigate('pin') }}
               onBack={() => navigate('onboarding')}
               onLogin={() => navigate('login')}
@@ -107,42 +163,141 @@ export default function App() {
           </div>
         )}
 
-        {/* Login */}
+        {/* Login: backend account first. A device already holding
+            this account's wallet goes to PIN unlock; any other
+            device goes through recovery. */}
         {page === 'login' && (
           <div className="screen active" style={{ background: '#101010' }}>
             <LoginScreen
               onLogin={async (email, pw) => {
-                try { await verifyLogin(email, pw); return { ok: true } }
-                catch (e) { return { ok: false, error: e.message } }
+                try {
+                  const api = await getApi()
+                  const tokens = await api.login(email, pw)
+                  pendingCreds.current = { email, pw }
+                  pendingTokens.current = tokens
+                  await saveAccount({ email, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken })
+                  const localEmail = await splitWalletEmail()
+                  if (localEmail && localEmail.toLowerCase() === email.trim().toLowerCase()) {
+                    vaultKind.current = 'split'
+                    return { ok: true, next: 'pin' }
+                  }
+                  return { ok: true, next: 'recovery' }
+                } catch (e) {
+                  // A wallet from before accounts lives only on this
+                  // device; its login is the local check.
+                  if (await vaultExists()) {
+                    try {
+                      await verifyLogin(email, pw)
+                      vaultKind.current = 'legacy'
+                      return { ok: true, next: 'pin' }
+                    } catch { /* fall through to the backend error */ }
+                  }
+                  return { ok: false, error: e.message }
+                }
               }}
-              onDone={() => { setPinMode('unlock'); navigate('pin') }}
+              onDone={(next) => {
+                if (next === 'recovery') navigate('recovery')
+                else { setPinMode('unlock'); navigate('pin') }
+              }}
               onCreateAccount={() => navigate('signup')}
               onImport={() => navigate('import')}
             />
           </div>
         )}
 
-        {/* PIN */}
+        {/* New device recovery: passkey proof, email proof, PIN */}
+        {page === 'recovery' && (
+          <div className="screen active" style={{ background: '#101010' }}>
+            <RecoveryScreen
+              email={pendingCreds.current?.email || ''}
+              password={pendingCreds.current?.pw || ''}
+              tokens={pendingTokens.current}
+              onDone={() => { vaultKind.current = 'split'; navigate('home') }}
+              onImport={() => navigate('import')}
+            />
+          </div>
+        )}
+
+        {/* PIN: create finishes signup by creating the wallet
+            automatically; unlock opens the wallet on this device */}
         {page === 'pin' && (
           <div className="screen active" style={{ background: '#101010' }}>
             <PinScreen
               mode={pinMode}
               onComplete={async (pin) => {
                 const c = pendingCreds.current
-                if (c) await createVault({ email: c.email, password: c.pw, pin })
+                const api = await getApi()
+                await createSplitWallet({
+                  email: c.email, password: c.pw, pin, api, tokens: pendingTokens.current,
+                })
+                vaultKind.current = 'split'
+                walletCreated.current = true
               }}
               onUnlock={async (pin) => {
+                if (vaultKind.current === 'split') {
+                  return (await unlockSplitWithPin(pin)) !== null
+                }
                 try { await unlockWithPin(pin); return true } catch { return false }
               }}
-              onDone={() => navigate(pinMode === 'create' ? 'seed' : 'home')}
+              onDone={() => {
+                if (pinMode !== 'create') { navigate('home'); return }
+                if (walletCreated.current) { walletCreated.current = false; navigate('passkey') }
+                else {
+                  setFlowError('Your account is ready, but the wallet could not be created. Check the connection to the Nuvra server, then log in to finish setting up.')
+                  navigate('flow-error')
+                }
+              }}
             />
           </div>
         )}
 
-        {/* Seed backup (once, right after creation) */}
-        {page === 'seed' && (
+        {/* Passkey prompt, right after the wallet is created */}
+        {page === 'passkey' && (
           <div className="screen active" style={{ background: '#101010' }}>
-            <SeedScreen onDone={() => navigate('home')}/>
+            <PasskeyScreen
+              mode="create"
+              onAction={async () => {
+                try {
+                  await registerPasskey(pendingTokens.current)
+                  return { ok: true }
+                } catch (e) {
+                  return { ok: false, error: e.message }
+                }
+              }}
+              onSkip={() => navigate('home')}
+              onDone={() => navigate('home')}
+            />
+          </div>
+        )}
+
+        {/* A flow that could not finish, stated plainly */}
+        {page === 'flow-error' && (
+          <div className="screen active" style={{ background: '#101010' }}>
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', background: '#101010' }}>
+              <div style={{ flex: 1, padding: '48px 22px 0' }}>
+                <div style={{ fontFamily: 'DM Sans,sans-serif', fontSize: 20, fontWeight: 700, color: '#fff', marginBottom: 12 }}>
+                  Something did not finish
+                </div>
+                <div style={{ fontFamily: 'DM Sans,sans-serif', fontSize: 13, lineHeight: 1.6,
+                  color: 'rgba(255,255,255,0.55)' }}>
+                  {flowError}
+                </div>
+              </div>
+              <div style={{ padding: '16px 22px 32px', flexShrink: 0 }}>
+                <button
+                  onClick={() => navigate('login')}
+                  style={{
+                    width: '100%', height: 54, borderRadius: 30,
+                    background: 'linear-gradient(135deg,#F0834A,#EC641D)',
+                    border: 'none', color: '#fff',
+                    fontFamily: 'DM Sans,sans-serif', fontSize: 15, fontWeight: 700,
+                    cursor: 'pointer', boxShadow: '0 8px 24px rgba(236,100,29,0.35)',
+                  }}
+                >
+                  Go to Login
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
@@ -151,7 +306,7 @@ export default function App() {
           <div className="screen active" style={{ background: '#101010' }}>
             <ImportScreen
               onImport={async (creds) => {
-                try { await importVault(creds); navigate('home'); return { ok: true } }
+                try { await importVault(creds); vaultKind.current = 'legacy'; navigate('home'); return { ok: true } }
                 catch (e) { return { ok: false, error: e.message } }
               }}
               onBack={() => navigate('login')}

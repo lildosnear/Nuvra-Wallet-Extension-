@@ -9,8 +9,12 @@ const app = createApp({
   store,
   mailer,
   config: {
-    rpID: process.env.NUVRA_RP_ID || 'localhost',
+    // Passkey RP ids this server accepts: the published extension
+    // id in production. NUVRA_RP_IDS is a comma separated list.
+    rpIDs: (process.env.NUVRA_RP_IDS || process.env.NUVRA_RP_ID || 'localhost').split(','),
     origins: (process.env.NUVRA_ORIGINS || 'http://localhost:8787').split(','),
+    // Local development only: accept any unpacked extension id.
+    devAnyExtension: process.env.NUVRA_DEV_ANY_EXTENSION === '1',
   },
 })
 

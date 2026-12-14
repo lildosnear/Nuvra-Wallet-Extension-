@@ -24,9 +24,46 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export function createApp({ store, mailer, config = {} }) {
   const cfg = {
-    rpID: config.rpID || 'localhost',
+    // Passkeys from the extension carry the extension id as their
+    // RP id, and an unpacked dev install has a different id from
+    // the published one, so the server accepts an allowlist. The
+    // client names its RP id when asking for options; the server
+    // only honours ids on this list.
+    rpIDs: config.rpIDs || [config.rpID || 'localhost'],
     rpName: config.rpName || 'Nuvra Wallet',
     origins: config.origins || ['http://localhost:8787'],
+    // Local development only: accept any unpacked extension id so
+    // a tester does not have to configure their id by hand. Never
+    // enable outside a dev machine.
+    devAnyExtension: Boolean(config.devAnyExtension),
+  }
+
+  const EXT_ID_RE = /^[a-p]{32}$/
+  function pickRpId(req) {
+    const asked = (req.body || {}).rpId
+    if (!asked) return cfg.rpIDs[0]
+    if (cfg.rpIDs.includes(asked)) return asked
+    if (cfg.devAnyExtension && EXT_ID_RE.test(asked)) return asked
+    return null
+  }
+  // Chrome quirk, verified against a real ceremony: when the RP
+  // id is an extension id, the browser hashes the full origin
+  // string chrome-extension://<id> into the authenticator data,
+  // not the bare id. Options still carry the bare id; only the
+  // verification expectation takes the origin form.
+  function expectedRpId(rpId) {
+    if (Array.isArray(rpId)) return rpId.map(expectedRpId)
+    return EXT_ID_RE.test(rpId || '') ? `chrome-extension://${rpId}` : rpId
+  }
+  function expectedOrigins(response) {
+    if (!cfg.devAnyExtension) return cfg.origins
+    try {
+      const cdj = JSON.parse(Buffer.from(response.response.clientDataJSON, 'base64url').toString('utf8'))
+      if (typeof cdj.origin === 'string' && cdj.origin.startsWith('chrome-extension://')) {
+        return [cdj.origin, ...cfg.origins]
+      }
+    } catch { /* fall through to the configured list */ }
+    return cfg.origins
   }
   const app = express()
   app.use(express.json({ limit: '256kb' }))
@@ -118,6 +155,15 @@ export function createApp({ store, mailer, config = {} }) {
     res.json({ userId: user.id, emailVerified: true, ...tokens })
   })
 
+  app.post('/api/v1/auth/verify-email/resend', async (req, res) => {
+    const user = store.find('users', (u) => u.email === String((req.body || {}).email || '').trim().toLowerCase())
+    // Always answer the same way, so the endpoint does not reveal
+    // which emails have accounts. A fresh code goes out only when
+    // the account exists and is still unverified.
+    if (user && !user.emailVerified) await issueCode(user, 'verify-email')
+    res.json({ sent: true })
+  })
+
   app.post('/api/v1/auth/login', async (req, res) => {
     const { email, password } = req.body || {}
     const user = store.find('users', (u) => u.email === String(email || '').trim().toLowerCase())
@@ -157,16 +203,18 @@ export function createApp({ store, mailer, config = {} }) {
 
   // ── Passkeys ──────────────────────────────────────────────────
   app.post('/api/v1/auth/passkey/register/options', requireAuth, async (req, res) => {
+    const rpId = pickRpId(req)
+    if (!rpId) return fail(res, 400, 'RP_NOT_ALLOWED', 'This app origin is not allowed to register passkeys.')
     const existing = store.filter('passkeys', (p) => p.userId === req.user.id)
     const options = await generateRegistrationOptions({
-      rpName: cfg.rpName, rpID: cfg.rpID,
+      rpName: cfg.rpName, rpID: rpId,
       userID: new TextEncoder().encode(req.user.id),
       userName: req.user.email,
       attestationType: 'none',
       excludeCredentials: existing.map((p) => ({ id: p.credentialId })),
       authenticatorSelection: { residentKey: 'preferred', userVerification: 'preferred' },
     })
-    store.update('users', (u) => u.id === req.user.id, { currentChallenge: options.challenge })
+    store.update('users', (u) => u.id === req.user.id, { currentChallenge: options.challenge, currentRpId: rpId })
     res.json(options)
   })
 
@@ -176,7 +224,8 @@ export function createApp({ store, mailer, config = {} }) {
       verification = await verifyRegistrationResponse({
         response: req.body.response,
         expectedChallenge: req.user.currentChallenge,
-        expectedOrigin: cfg.origins, expectedRPID: cfg.rpID,
+        expectedOrigin: expectedOrigins(req.body.response),
+        expectedRPID: expectedRpId(req.user.currentRpId || cfg.rpIDs),
       })
     } catch (e) {
       return fail(res, 400, 'PASSKEY_INVALID', `The passkey could not be verified. ${e.message}`)
@@ -200,21 +249,24 @@ export function createApp({ store, mailer, config = {} }) {
     if (!user) return fail(res, 404, 'NO_USER', 'No account exists for this email.')
     const creds = store.filter('passkeys', (p) => p.userId === user.id)
     if (!creds.length) return fail(res, 400, 'NO_PASSKEY', 'This account has no passkey. Log in with the password.')
+    const rpId = pickRpId(req)
+    if (!rpId) return fail(res, 400, 'RP_NOT_ALLOWED', 'This app origin is not allowed to use passkeys.')
     const options = await generateAuthenticationOptions({
-      rpID: cfg.rpID,
+      rpID: rpId,
       allowCredentials: creds.map((p) => ({ id: p.credentialId })),
       userVerification: 'preferred',
     })
     const challengeId = randomUUID()
-    loginChallenges.set(challengeId, { userId: user.id, challenge: options.challenge, expiresAt: now() + 5 * 60 * 1000 })
+    loginChallenges.set(challengeId, { userId: user.id, challenge: options.challenge, rpId, expiresAt: now() + 5 * 60 * 1000 })
     res.json({ challengeId, options })
   })
 
-  async function verifyAssertion(user, response, challenge) {
+  async function verifyAssertion(user, response, challenge, rpId) {
     const cred = store.find('passkeys', (p) => p.userId === user.id && p.credentialId === response.id)
     if (!cred) throw new Error('This passkey is not registered on this account.')
     const verification = await verifyAuthenticationResponse({
-      response, expectedChallenge: challenge, expectedOrigin: cfg.origins, expectedRPID: cfg.rpID,
+      response, expectedChallenge: challenge,
+      expectedOrigin: expectedOrigins(response), expectedRPID: expectedRpId(rpId || cfg.rpIDs),
       credential: {
         id: cred.credentialId,
         publicKey: new Uint8Array(Buffer.from(cred.publicKey, 'base64')),
@@ -233,7 +285,7 @@ export function createApp({ store, mailer, config = {} }) {
     loginChallenges.delete(challengeId)
     const user = store.find('users', (u) => u.id === pending.userId)
     try {
-      await verifyAssertion(user, response, pending.challenge)
+      await verifyAssertion(user, response, pending.challenge, pending.rpId)
     } catch (e) {
       return fail(res, 400, 'PASSKEY_INVALID', e.message)
     }
@@ -245,18 +297,20 @@ export function createApp({ store, mailer, config = {} }) {
   app.post('/api/v1/auth/passkey/verify/options', requireAuth, async (req, res) => {
     const creds = store.filter('passkeys', (p) => p.userId === req.user.id)
     if (!creds.length) return fail(res, 400, 'NO_PASSKEY', 'This account has no passkey.')
+    const rpId = pickRpId(req)
+    if (!rpId) return fail(res, 400, 'RP_NOT_ALLOWED', 'This app origin is not allowed to use passkeys.')
     const options = await generateAuthenticationOptions({
-      rpID: cfg.rpID,
+      rpID: rpId,
       allowCredentials: creds.map((p) => ({ id: p.credentialId })),
       userVerification: 'preferred',
     })
-    store.update('sessions', (s) => s.id === req.session.id, { pendingChallenge: options.challenge })
+    store.update('sessions', (s) => s.id === req.session.id, { pendingChallenge: options.challenge, pendingRpId: rpId })
     res.json(options)
   })
 
   app.post('/api/v1/auth/passkey/verify', requireAuth, async (req, res) => {
     try {
-      await verifyAssertion(req.user, req.body.response, req.session.pendingChallenge)
+      await verifyAssertion(req.user, req.body.response, req.session.pendingChallenge, req.session.pendingRpId)
     } catch (e) {
       return fail(res, 400, 'PASSKEY_INVALID', e.message)
     }

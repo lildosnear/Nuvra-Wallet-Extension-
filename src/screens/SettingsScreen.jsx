@@ -1,4 +1,5 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
+import { hasSplitWallet, revealMnemonic } from '../wallet/vault2.js'
 
 // Icon component — renders the row's icon in the Figma's style:
 // white stroke glyphs centred in the disc. Manage Account, Preferences
@@ -75,13 +76,36 @@ const MENU_GROUPS = [MENU_ITEMS.slice(0, 2), MENU_ITEMS.slice(2)]
 
 export default function SettingsScreen({ onClose, onLogout }) {
   const [hovered, setHovered] = useState(null)
+  const [view, setView] = useState('menu') // menu | recovery
+  const [split, setSplit] = useState(null)
+  const [password, setPassword] = useState('')
+  const [phrase, setPhrase] = useState(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => { hasSplitWallet().then(setSplit) }, [])
 
   const handleItem = (id) => {
     if (id === 'logout') {
       if (onLogout) onLogout()
       else onClose()
     }
+    if (id === 'recovery') {
+      setPassword(''); setPhrase(null); setError('')
+      setView('recovery')
+    }
     // Add navigation for other items as needed
+  }
+
+  const reveal = async () => {
+    if (!password || busy) return
+    setBusy(true); setError('')
+    try {
+      setPhrase(await revealMnemonic({ password }))
+    } catch (e) {
+      setError(e.message)
+    }
+    setBusy(false)
   }
 
   return (
@@ -127,7 +151,7 @@ export default function SettingsScreen({ onClose, onLogout }) {
             padding: '20px 20px 0',
           }}>
             <div style={{ fontFamily: 'DM Sans, sans-serif', fontSize: 20, fontWeight: 700, color: '#fff' }}>
-              Settings
+              {view === 'recovery' ? 'Recovery Phrase' : 'Settings'}
             </div>
             {/* White circle X close */}
             <div onClick={onClose} style={{
@@ -145,6 +169,7 @@ export default function SettingsScreen({ onClose, onLogout }) {
             </div>
           </div>
 
+          {view === 'menu' && (<>
           {/* Profile */}
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '22px 20px 20px' }}>
             <div style={{ position: 'relative', marginBottom: 14 }}>
@@ -225,6 +250,103 @@ export default function SettingsScreen({ onClose, onLogout }) {
               </div>
             ))}
           </div>
+          </>)}
+
+          {view === 'recovery' && (
+            <div style={{ padding: '22px 20px 0' }}>
+              {split === false && (
+                <div style={{ fontFamily: 'DM Sans, sans-serif', fontSize: 13, lineHeight: 1.6,
+                  color: 'rgba(255,255,255,0.55)' }}>
+                  This device holds a wallet from before Nuvra accounts. Its phrase was shown
+                  when the wallet was created. Create a Nuvra account wallet to view the phrase
+                  here at any time.
+                </div>
+              )}
+              {split && !phrase && (
+                <>
+                  <div style={{ fontFamily: 'DM Sans, sans-serif', fontSize: 13, lineHeight: 1.6,
+                    color: 'rgba(255,255,255,0.55)', marginBottom: 18 }}>
+                    Enter your password to view your seed phrase. Anyone with these words
+                    controls your funds, so keep them somewhere only you can reach.
+                  </div>
+                  <label style={{ fontSize: 12, fontWeight: 500, color: 'rgba(255,255,255,0.55)',
+                    marginBottom: 6, display: 'block', fontFamily: 'DM Sans, sans-serif' }}>
+                    Password
+                  </label>
+                  <input
+                    style={{
+                      width: '100%', height: 48, boxSizing: 'border-box',
+                      background: 'rgba(255,255,255,0.06)',
+                      border: '1px solid rgba(255,255,255,0.09)',
+                      borderRadius: 14, color: '#fff', outline: 'none',
+                      fontFamily: 'DM Sans, sans-serif', fontSize: 13, padding: '0 14px',
+                    }}
+                    type="password"
+                    placeholder="8-16 Character"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                  {error && (
+                    <div style={{ marginTop: 14, fontSize: 12.5, lineHeight: 1.5, color: '#FF8A5C',
+                      fontFamily: 'DM Sans, sans-serif' }}>{error}</div>
+                  )}
+                  <button
+                    onClick={reveal}
+                    disabled={!password || busy}
+                    style={{
+                      width: '100%', height: 54, borderRadius: 30, marginTop: 18,
+                      background: password ? 'linear-gradient(135deg,#F0834A,#EC641D)' : '#5E280C',
+                      border: 'none', color: password ? '#fff' : 'rgba(0,0,0,0.55)',
+                      fontFamily: 'DM Sans, sans-serif', fontSize: 15, fontWeight: 700,
+                      cursor: password ? 'pointer' : 'default',
+                      boxShadow: password ? '0 8px 24px rgba(236,100,29,0.35)' : 'none',
+                    }}
+                  >
+                    {busy ? 'Checking…' : 'View seed phrase'}
+                  </button>
+                </>
+              )}
+              {split && phrase && (
+                <>
+                  <div style={{ fontFamily: 'DM Sans, sans-serif', fontSize: 13, lineHeight: 1.6,
+                    color: 'rgba(255,255,255,0.55)', marginBottom: 18 }}>
+                    Write these words down in order and keep them offline. Nuvra will never
+                    ask for them.
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+                    {phrase.split(' ').map((word, i) => (
+                      <div key={i} style={{
+                        background: '#1A1A1A', border: '1px solid rgba(255,255,255,0.06)',
+                        borderRadius: 12, padding: '10px 12px',
+                        fontFamily: 'DM Sans, sans-serif', fontSize: 13, color: '#fff',
+                      }}>
+                        <span style={{ color: '#EC641D', fontWeight: 700, marginRight: 6 }}>{i + 1}</span>
+                        {word}
+                      </div>
+                    ))}
+                  </div>
+                  <button
+                    onClick={() => { setPhrase(null); setPassword(''); setView('menu') }}
+                    style={{
+                      width: '100%', height: 54, borderRadius: 30, marginTop: 20,
+                      background: 'linear-gradient(135deg,#F0834A,#EC641D)',
+                      border: 'none', color: '#fff',
+                      fontFamily: 'DM Sans, sans-serif', fontSize: 15, fontWeight: 700,
+                      cursor: 'pointer',
+                      boxShadow: '0 8px 24px rgba(236,100,29,0.35)',
+                    }}
+                  >
+                    I have written it down
+                  </button>
+                </>
+              )}
+              <div onClick={() => setView('menu')}
+                style={{ textAlign: 'center', fontSize: 13, color: 'rgba(255,255,255,0.6)',
+                  fontFamily: 'DM Sans, sans-serif', cursor: 'pointer', marginTop: 16 }}>
+                Back to Settings
+              </div>
+            </div>
+          )}
 
 
         </div>

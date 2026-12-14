@@ -103,7 +103,7 @@ export default function LoginScreen({ onDone, onCreateAccount, onLogin, onImport
     setBusy(true); setError('')
     const res = await onLogin(email, pw)
     setBusy(false)
-    if (res && res.ok) onDone()
+    if (res && res.ok) onDone(res.next)
     else setError((res && res.error) || 'That email or password is not correct.')
   }
 

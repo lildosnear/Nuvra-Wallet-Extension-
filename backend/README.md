@@ -33,6 +33,11 @@ extension at the repo root.
 cd backend
 npm install
 npm start          # http://localhost:8787
+
+For local development with an unpacked extension, start it with
+`NUVRA_DEV_ANY_EXTENSION=1 npm start` so passkeys from your dev
+install are accepted without configuring its extension id. Email
+codes are not sent in dev: the server prints them in its terminal.
 npm test           # full API suite, incl. real WebAuthn flows
 ```
 
@@ -43,7 +48,11 @@ Environment:
   Without it the store is in memory. The store sits behind one
   module (`src/store.js`) with spec shaped tables, so PostgreSQL
   is a storage swap later.
-- `NUVRA_RP_ID` — WebAuthn relying party id (default `localhost`).
+- `NUVRA_RP_IDS` — comma separated WebAuthn relying party ids the
+  server accepts. For the extension this is the extension id
+  (default `localhost`).
+- `NUVRA_DEV_ANY_EXTENSION=1` — local development only: accept
+  passkeys from any unpacked extension install.
 - `NUVRA_ORIGINS` — comma separated expected WebAuthn origins
   (default `http://localhost:8787`). For the extension, set this
   to the extension origin.
