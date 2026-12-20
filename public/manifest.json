@@ -27,6 +27,7 @@
     "https://mempool.space/*",
     "https://rpc.testnet.arch.network/*",
     "https://perps.arch.network/*",
+    "https://api.exchange.coinbase.com/*",
     "http://localhost:8787/*"
   ]
 }

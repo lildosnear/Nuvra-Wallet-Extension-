@@ -1,0 +1,41 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { hasPriceFeed, normaliseCandles, windowChangePct, fetchTokenCandles } from '../src/wallet/prices.js'
+
+test('feed coverage: BTC WBTC ETH yes, USDC BOB ARCH no', () => {
+  assert.equal(hasPriceFeed('BTC'), true)
+  assert.equal(hasPriceFeed('WBTC'), true)
+  assert.equal(hasPriceFeed('ETH'), true)
+  assert.equal(hasPriceFeed('USDC'), false)
+  assert.equal(hasPriceFeed('BOB'), false)
+  assert.equal(hasPriceFeed('ARCH'), false)
+})
+
+test('coinbase candles normalise to oldest first objects', () => {
+  const rows = [
+    [1797778800, 46092.84, 46411.54, 46135.8, 46331.03, 163.88],
+    [1797775200, 45900, 47049.29, 47047.95, 46135.79, 807.51],
+  ]
+  const out = normaliseCandles(rows)
+  assert.equal(out.length, 2)
+  assert.equal(out[0].t, 1797775200000)
+  assert.equal(out[0].o, 47047.95)
+  assert.equal(out[1].c, 46331.03)
+  assert.deepEqual(normaliseCandles(null), [])
+})
+
+test('window change percent', () => {
+  assert.equal(windowChangePct([{ o: 100, c: 110 }, { o: 110, c: 121 }]), 21)
+  assert.equal(windowChangePct([{ o: 100, c: 100 }]), null)
+  assert.equal(windowChangePct(null), null)
+})
+
+test('fetchTokenCandles hits the coinbase pair and returns null without a feed', async () => {
+  globalThis.fetch = async (url) => {
+    assert.ok(String(url).includes('/products/BTC-USD/candles?granularity=900'))
+    return { ok: true, json: async () => [[1797778800, 1, 3, 2, 2.5, 10]] }
+  }
+  const out = await fetchTokenCandles('WBTC', '1D')
+  assert.equal(out[0].c, 2.5)
+  assert.equal(await fetchTokenCandles('ARCH', '1D'), null)
+})

@@ -21,6 +21,7 @@ import SwapScreen       from './screens/SwapScreen'
 import BridgeScreen     from './screens/BridgeScreen'
 import DiscoverScreen   from './screens/DiscoverScreen'
 import PerpsScreen      from './screens/PerpsScreen'
+import TokenDetailScreen from './screens/TokenDetailScreen'
 import ActivityScreen   from './screens/ActivityScreen'
 
 // Pages that show bottom nav
@@ -37,6 +38,7 @@ export default function App() {
   const walletCreated = useRef(false)
   const pageRef = useRef('onboarding')
   const [navTab, setNavTab] = useState('home')
+  const [selectedAsset, setSelectedAsset] = useState(null)
   // Track previous page for back navigation on sub-flows
   const [prevPage, setPrevPage] = useState(null)
   // Full-screen success views (Send/Swap/Bridge) hide the bottom nav,
@@ -59,7 +61,7 @@ export default function App() {
     // When the vault locks (Log out or auto-lock) while the user is
     // inside the wallet, return to the PIN unlock screen.
     const onSession = () => {
-      if (!isUnlocked() && (MAIN_PAGES.includes(pageRef.current) || pageRef.current === 'perps')) {
+      if (!isUnlocked() && (MAIN_PAGES.includes(pageRef.current) || pageRef.current === 'perps' || pageRef.current === 'token')) {
         setPinMode('unlock')
         setPage('pin')
         pageRef.current = 'pin'
@@ -82,7 +84,7 @@ export default function App() {
     else navigate('home')
   }
 
-  const showBottomNav = (MAIN_PAGES.includes(page) || page === 'send' || page === 'perps') && !navHidden
+  const showBottomNav = (MAIN_PAGES.includes(page) || page === 'send' || page === 'perps' || page === 'token') && !navHidden
 
   if (!booted) {
     return (
@@ -318,7 +320,7 @@ export default function App() {
         {/* Home */}
         {page === 'home' && (
           <div className="screen active" style={{ background: '#101010' }}>
-            <HomeScreen onNav={navigate}/>
+            <HomeScreen onNav={navigate} onOpenToken={(a) => { setSelectedAsset(a); navigate('token') }}/>
           </div>
         )}
 
@@ -340,6 +342,13 @@ export default function App() {
         {page === 'bridge' && (
           <div className="screen active" style={{ background: '#101010' }}>
             <BridgeScreen onSuccessView={setNavHidden}/>
+          </div>
+        )}
+
+        {/* Token detail (chart, Send/Receive/Buy) */}
+        {page === 'token' && selectedAsset && (
+          <div className="screen active" style={{ background: '#101010' }}>
+            <TokenDetailScreen asset={selectedAsset} onBack={goBack} onNav={navigate}/>
           </div>
         )}
 
