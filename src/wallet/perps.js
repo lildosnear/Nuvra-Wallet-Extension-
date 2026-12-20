@@ -7,9 +7,11 @@
 //   positions, resting orders). Nothing is signed and no order can
 //   be placed from here yet.
 //
-//   TESTNET ONLY, per the standing rule: the base below is their
-//   testnet exchange. Mainnet is one constant away and stays off
-//   until Desmond opens the mainnet phase.
+//   Markets read from mainnet (Desmond's call, 2026-12-20: public
+//   prices only, no funds move) because their documented testnet
+//   exchange answers 404 on every route. The account read stays on
+//   testnet with the rest of the wallet; mainnet account and orders
+//   wait for the mainnet phase.
 //
 //   Shapes per the official docs (arch.network/docs/perps-api,
 //   read 2026-12-20): prices are collateral atoms per lot, sizes
@@ -22,6 +24,7 @@
 import { base58, hex } from '@scure/base'
 
 export const PERPS_BASE = 'https://perps.arch.network/testnet'
+export const PERPS_MARKETS_BASE = 'https://perps.arch.network'
 export const COLLATERAL_DECIMALS = 6
 
 // The perps account key for a Nuvra wallet: its Arch address is a
@@ -71,14 +74,14 @@ export function maxLeverage(market) {
 
 // ── Reads ────────────────────────────────────────────────────────────
 
-async function getJson(path) {
-  const res = await fetch(`${PERPS_BASE}${path}`)
+async function getJson(path, base = PERPS_BASE) {
+  const res = await fetch(`${base}${path}`)
   const body = await res.json().catch(() => null)
   return { status: res.status, body }
 }
 
 export async function fetchMarkets() {
-  const { status, body } = await getJson('/v2/markets')
+  const { status, body } = await getJson('/v2/markets', PERPS_MARKETS_BASE)
   if (status !== 200 || !Array.isArray(body)) {
     throw new Error(`markets read failed (${status})`)
   }

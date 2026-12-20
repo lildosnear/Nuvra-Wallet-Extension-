@@ -172,7 +172,7 @@ export default function PerpsScreen({ onBack }) {
           fontSize: 10, fontWeight: 700, color: '#EC641D', background: 'rgba(236,100,29,0.12)',
           padding: '4px 10px', borderRadius: 20, fontFamily: 'DM Sans,sans-serif',
         }}>
-          TESTNET
+          READ ONLY
         </div>
       </div>
 
@@ -181,6 +181,9 @@ export default function PerpsScreen({ onBack }) {
         <AccountCard accountState={accountState} markets={markets} />
 
         <SectionTitle>Markets</SectionTitle>
+        <div style={{ fontSize: 11, color: '#959595', fontFamily: 'DM Sans,sans-serif', margin: '-4px 0 12px' }}>
+          Live mainnet prices. Your account above stays on testnet.
+        </div>
         <div style={{
           display: 'flex', alignItems: 'center', gap: 8, background: '#1F1F1F',
           borderRadius: 24, padding: '0 14px', height: 42, marginBottom: 12, boxSizing: 'border-box',
@@ -200,7 +203,7 @@ export default function PerpsScreen({ onBack }) {
           }}>
             <div style={{ fontSize: 14, fontWeight: 700, color: '#fff', marginBottom: 4 }}>Markets unavailable</div>
             <div style={{ fontSize: 12, color: '#959595', lineHeight: 1.6 }}>
-              The Arch Prime testnet exchange is not answering right now. This screen refreshes on its own, or tap below to retry now.
+              The Arch Prime exchange is not answering right now. This screen refreshes on its own, or tap below to retry now.
             </div>
             <button onClick={load} style={{
               marginTop: 12, height: 42, padding: '0 22px', borderRadius: 24, border: 'none',

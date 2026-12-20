@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { base58 } from '@scure/base'
 import {
-  PERPS_BASE, archAccountHex, priceUsd, atomsUsd, sizeUnits,
+  PERPS_BASE, PERPS_MARKETS_BASE, archAccountHex, priceUsd, atomsUsd, sizeUnits,
   change24hPct, maxLeverage, fetchMarkets, fetchAccount,
 } from '../src/wallet/perps.js'
 
@@ -15,8 +15,9 @@ const BTC_MARKET = {
   volume_24h: 302098998072, open_24h: 47806,
 }
 
-test('perps base is the testnet exchange (standing rule)', () => {
+test('account base stays testnet; markets read mainnet prices only', () => {
   assert.equal(PERPS_BASE, 'https://perps.arch.network/testnet')
+  assert.equal(PERPS_MARKETS_BASE, 'https://perps.arch.network')
 })
 
 test('arch account hex is the base58 Arch address decoded', () => {
@@ -56,7 +57,7 @@ function stubFetch(handler) {
 
 test('fetchMarkets returns the list and rejects a bad read', async () => {
   stubFetch((u) => {
-    assert.ok(u.endsWith('/testnet/v2/markets'))
+    assert.equal(u, 'https://perps.arch.network/v2/markets')
     return { status: 200, json: async () => [BTC_MARKET] }
   })
   assert.deepEqual(await fetchMarkets(), [BTC_MARKET])
