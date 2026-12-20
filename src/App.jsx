@@ -20,6 +20,7 @@ import SendScreen       from './screens/SendScreen'
 import SwapScreen       from './screens/SwapScreen'
 import BridgeScreen     from './screens/BridgeScreen'
 import DiscoverScreen   from './screens/DiscoverScreen'
+import PerpsScreen      from './screens/PerpsScreen'
 import ActivityScreen   from './screens/ActivityScreen'
 
 // Pages that show bottom nav
@@ -58,7 +59,7 @@ export default function App() {
     // When the vault locks (Log out or auto-lock) while the user is
     // inside the wallet, return to the PIN unlock screen.
     const onSession = () => {
-      if (!isUnlocked() && MAIN_PAGES.includes(pageRef.current)) {
+      if (!isUnlocked() && (MAIN_PAGES.includes(pageRef.current) || pageRef.current === 'perps')) {
         setPinMode('unlock')
         setPage('pin')
         pageRef.current = 'pin'
@@ -81,7 +82,7 @@ export default function App() {
     else navigate('home')
   }
 
-  const showBottomNav = (MAIN_PAGES.includes(page) || page === 'send') && !navHidden
+  const showBottomNav = (MAIN_PAGES.includes(page) || page === 'send' || page === 'perps') && !navHidden
 
   if (!booted) {
     return (
@@ -345,7 +346,14 @@ export default function App() {
         {/* Discover */}
         {page === 'discover' && (
           <div className="screen active" style={{ background: '#101010' }}>
-            <DiscoverScreen/>
+            <DiscoverScreen onOpenPerps={() => navigate('perps')}/>
+          </div>
+        )}
+
+        {/* Arch Prime perps (native, read-only slice) */}
+        {page === 'perps' && (
+          <div className="screen active" style={{ background: '#101010' }}>
+            <PerpsScreen onBack={goBack}/>
           </div>
         )}
 

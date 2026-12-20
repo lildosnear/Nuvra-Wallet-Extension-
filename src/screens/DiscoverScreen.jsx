@@ -68,58 +68,10 @@ function ProjectSheet({ p, onClose, onOpen }) {
   )
 }
 
-// ── In-wallet app view ────────────────────────────────────────────────────────
-// Opens the project's own app framed inside Nuvra, so the user
-// never leaves the wallet. The header keeps a way back and a
-// fallback to a full browser tab.
-function AppView({ p, onClose }) {
-  const [loaded, setLoaded] = useState(false)
-  return (
-    <div style={{ position:'absolute', inset:0, background:'#101010', zIndex:95,
-      display:'flex', flexDirection:'column' }}>
-      <div style={{ display:'flex', alignItems:'center', gap:12, padding:'14px 16px',
-        borderBottom:'1px solid rgba(255,255,255,0.08)', flexShrink:0 }}>
-        <ProjectIcon p={p} size={32}/>
-        <div style={{ flex:1, fontSize:15, fontWeight:700, color:'#fff', fontFamily:'DM Sans,sans-serif' }}>
-          {p.name}
-        </div>
-        <div
-          onClick={() => window.open(p.url, '_blank')}
-          style={{ fontSize:12, color:'#EC641D', fontFamily:'DM Sans,sans-serif', cursor:'pointer', padding:'8px 4px' }}>
-          Open in tab
-        </div>
-        <div onClick={onClose} style={{ width:36, height:36, borderRadius:'50%', background:'#fff',
-          display:'flex', alignItems:'center', justifyContent:'center', cursor:'pointer', flexShrink:0 }}>
-          <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-            <path d="M2 2L12 12M12 2L2 12" stroke="#000" strokeWidth="2" strokeLinecap="round"/>
-          </svg>
-        </div>
-      </div>
-      <div style={{ flex:1, position:'relative', background:'#0b0b10' }}>
-        {!loaded && (
-          <div style={{ position:'absolute', inset:0, display:'flex', alignItems:'center',
-            justifyContent:'center', color:'#959595', fontFamily:'DM Sans,sans-serif', fontSize:13 }}>
-            Loading {p.name}...
-          </div>
-        )}
-        <iframe
-          title={p.name}
-          src={p.url}
-          onLoad={() => setLoaded(true)}
-          style={{ position:'absolute', inset:0, width:'100%', height:'100%', border:'none',
-            background:'transparent', opacity: loaded ? 1 : 0, transition:'opacity 0.25s' }}
-          allow="clipboard-write; publickey-credentials-get"
-        />
-      </div>
-    </div>
-  )
-}
-
-export default function DiscoverScreen() {
+export default function DiscoverScreen({ onOpenPerps }) {
   const [cat,     setCat]     = useState('All')
   const [search,  setSearch]  = useState('')
   const [selected, setSelected] = useState(null)
-  const [openApp, setOpenApp] = useState(null)
   const { selectedChainId } = useWallet()
 
   const filtered = useMemo(() => PROJECTS.filter(p => {
@@ -209,7 +161,7 @@ export default function DiscoverScreen() {
             </div>
           ) : filtered.map((p, i) => (
             <div key={p.id}
-              onClick={() => p.url ? setOpenApp(p) : setSelected(p)}
+              onClick={() => p.url ? (onOpenPerps && onOpenPerps()) : setSelected(p)}
               style={{ display:'flex', alignItems:'center', gap:14, padding:'10px 14px',
                 background:'#1A1A1A', border:'1px solid rgba(255,255,255,0.05)', borderRadius:16,
                 minHeight:64, boxSizing:'border-box', marginBottom:10,
@@ -240,10 +192,9 @@ export default function DiscoverScreen() {
         <ProjectSheet
           p={selected}
           onClose={() => setSelected(null)}
-          onOpen={(p) => { setOpenApp(p); setSelected(null) }}
+          onOpen={() => { setSelected(null); onOpenPerps && onOpenPerps() }}
         />
       )}
-      {openApp && <AppView p={openApp} onClose={() => setOpenApp(null)}/>}
     </div>
   )
 }

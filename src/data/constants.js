@@ -73,7 +73,7 @@ export const TRENDING = [
 
 export const ABOUT_TEXTS = {
   'Autara':      'Listing from the Nuvra design. Autara is a Bitcoin money market for lending and borrowing.',
-  'Arch Prime':  'Arch Prime is the onchain brokerage on Arch Network: trade perps, borrow and earn from one self custodial account. It opens inside Nuvra, so there is no separate browser trip.',
+  'Arch Prime':  'Arch Prime is the onchain brokerage on Arch Network. Its perps live natively inside Nuvra: your wallet is your trading account, with no connect step and no other wallets.',
   'S1GNAL':      'Listing from the Nuvra design. S1GNAL is a BTC growth engine.',
   'Pups.fun':    'Listing from the Nuvra design. Pups.fun is the community hub for the PUPS rune community.',
   'Anchorage':   'Listing from the Nuvra design. Anchorage Digital is a custody and crypto platform for institutions.',
