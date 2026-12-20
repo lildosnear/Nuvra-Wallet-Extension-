@@ -168,12 +168,6 @@ export default function PerpsScreen({ onBack }) {
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontFamily: 'DM Sans,sans-serif', fontSize: 16, fontWeight: 700, color: '#fff' }}>Arch Prime Perps</div>
         </div>
-        <div style={{
-          fontSize: 10, fontWeight: 700, color: '#EC641D', background: 'rgba(236,100,29,0.12)',
-          padding: '4px 10px', borderRadius: 20, fontFamily: 'DM Sans,sans-serif',
-        }}>
-          READ ONLY
-        </div>
       </div>
 
       <div className="scroll-body" style={{ padding: '6px 20px 28px' }}>
