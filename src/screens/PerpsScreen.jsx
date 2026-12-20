@@ -38,7 +38,7 @@ function AccountCard({ accountState, markets }) {
       <div style={{ ...card, fontFamily: 'DM Sans,sans-serif' }}>
         <div style={{ fontSize: 14, fontWeight: 700, color: '#fff', marginBottom: 4 }}>Account unavailable</div>
         <div style={{ fontSize: 12, color: '#959595', lineHeight: 1.6 }}>
-          The perps exchange did not answer. Your funds are not affected. Try again in a moment.
+          The Arch Prime testnet exchange is not answering right now. Your funds are not affected. This screen retries on its own.
         </div>
       </div>
     )
@@ -200,7 +200,7 @@ export default function PerpsScreen({ onBack }) {
           }}>
             <div style={{ fontSize: 14, fontWeight: 700, color: '#fff', marginBottom: 4 }}>Markets unavailable</div>
             <div style={{ fontSize: 12, color: '#959595', lineHeight: 1.6 }}>
-              The perps exchange did not answer. This screen refreshes on its own, or tap below to retry now.
+              The Arch Prime testnet exchange is not answering right now. This screen refreshes on its own, or tap below to retry now.
             </div>
             <button onClick={load} style={{
               marginTop: 12, height: 42, padding: '0 22px', borderRadius: 24, border: 'none',
