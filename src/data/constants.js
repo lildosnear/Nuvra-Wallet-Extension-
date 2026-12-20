@@ -50,13 +50,13 @@ export const TRANSACTIONS = [
 // Discover listings. The first five are the projects on the Figma
 // design's Discover frame, in the design's order, with the design's
 // icons and descriptions (two descriptions are cut off in the frame
-// itself and are completed minimally: Wasabi "UTXOs", Pups.fun
+// itself and are completed minimally: Pups.fun
 // "stacking", Anchorage "and institutions"). BOB Gateway and Pakt are
 // the BOB features Nuvra needs, added after the design's list.
 // Listings only — not live integrations in this build.
 export const PROJECTS = [
   { id: 1, name: 'Autara',      chain: 'bitcoin', img: '/discover/icon_autara_dark.png', color: '#7a1f1f', icon: '✦', desc: 'The premier Bitcoin money market.',                              tags: ['DeFi'],   verified: false },
-  { id: 2, name: 'Wasabi',      chain: 'bitcoin', img: '/discover/icon_wasabi.png',      color: '#222222', icon: '🌀', desc: 'Perps trading for runes, ordinals, and other UTXOs.',              tags: ['DeFi'],   verified: false },
+  { id: 2, name: 'Arch Prime',  chain: 'bitcoin', img: '/discover/icon_arch_prime.png',  color: '#FF5E00', icon: '◆', desc: 'Perps, borrowing and earning from one account.',                  tags: ['DeFi'],   verified: false, url: 'https://app.arch.network/trade' },
   { id: 3, name: 'S1GNAL',      chain: 'bitcoin', img: '/discover/icon_s1gnal.png',      color: '#ff7a1a', icon: '✦', desc: 'The BTC growth engine.',                                           tags: ['Social'], verified: false },
   { id: 4, name: 'Pups.fun',    chain: 'bitcoin', img: '/discover/icon_pups.png',        color: '#2f7fe0', icon: '🐶', desc: 'The pups community hub. Risk it all by stacking.',                 tags: ['Social'], verified: false },
   { id: 5, name: 'Anchorage',   chain: 'bitcoin', img: '/discover/icon_anchorage.png',   color: '#111111', icon: '◆', desc: 'The trusted crypto platform for innovators and institutions.',     tags: ['Wallet'], verified: false },
@@ -73,7 +73,7 @@ export const TRENDING = [
 
 export const ABOUT_TEXTS = {
   'Autara':      'Listing from the Nuvra design. Autara is a Bitcoin money market for lending and borrowing.',
-  'Wasabi':      'Listing from the Nuvra design. Wasabi offers perps trading for runes, ordinals, and other UTXOs.',
+  'Arch Prime':  'Arch Prime is the onchain brokerage on Arch Network: trade perps, borrow and earn from one self custodial account. It opens inside Nuvra, so there is no separate browser trip.',
   'S1GNAL':      'Listing from the Nuvra design. S1GNAL is a BTC growth engine.',
   'Pups.fun':    'Listing from the Nuvra design. Pups.fun is the community hub for the PUPS rune community.',
   'Anchorage':   'Listing from the Nuvra design. Anchorage Digital is a custody and crypto platform for institutions.',
