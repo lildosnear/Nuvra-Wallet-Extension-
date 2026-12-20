@@ -97,3 +97,17 @@ export async function fetchAccount(accountHex) {
   if (status !== 200 || !body) throw new Error(`account read failed (${status})`)
   return { state: 'ok', account: body }
 }
+
+// Index price candles for one market, oldest first. Prices are
+// atoms per lot, converted by the caller with the market's
+// lots_per_unit. Mainnet read, same as markets.
+export async function fetchCandles(marketId, interval = '1h', limit = 72) {
+  const { status, body } = await getJson(
+    `/v2/candles?market=${marketId}&interval=${interval}&limit=${limit}`,
+    PERPS_MARKETS_BASE,
+  )
+  if (status !== 200 || !Array.isArray(body)) {
+    throw new Error(`candles read failed (${status})`)
+  }
+  return body
+}

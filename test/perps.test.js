@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { base58 } from '@scure/base'
 import {
   PERPS_BASE, PERPS_MARKETS_BASE, archAccountHex, priceUsd, atomsUsd, sizeUnits,
-  change24hPct, maxLeverage, fetchMarkets, fetchAccount,
+  change24hPct, maxLeverage, fetchMarkets, fetchAccount, fetchCandles,
 } from '../src/wallet/perps.js'
 
 // Shapes mirror the official Perps API docs examples.
@@ -79,4 +79,16 @@ test('fetchAccount maps unknown_account to the none state', async () => {
 
   stubFetch(() => ({ status: 500, json: async () => null }))
   await assert.rejects(() => fetchAccount('ab'.repeat(32)))
+})
+
+test('fetchCandles reads mainnet candles for a market', async () => {
+  const candles = [{ t: 1797760800000, o: 46421, h: 46434, l: 46204, c: 46336, v: 24230762464 }]
+  stubFetch((u) => {
+    assert.equal(u, 'https://perps.arch.network/v2/candles?market=0&interval=1h&limit=72')
+    return { status: 200, json: async () => candles }
+  })
+  assert.deepEqual(await fetchCandles(0), candles)
+
+  stubFetch(() => ({ status: 404, json: async () => null }))
+  await assert.rejects(() => fetchCandles(0))
 })
