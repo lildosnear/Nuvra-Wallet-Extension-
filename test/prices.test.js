@@ -61,3 +61,22 @@ test('kraken candles normalise and coinbase failure falls back', async () => {
   const candles = await fetchTokenCandles('BTC', '1D')
   assert.equal(candles[0].c, 105)
 })
+
+import { normaliseCoinGeckoCandles } from '../src/wallet/prices.js'
+
+test('coingecko is the third fallback', async () => {
+  assert.deepEqual(
+    normaliseCoinGeckoCandles([[1797697800000, 47225, 47241, 47148, 47179]]),
+    [{ t: 1797697800000, o: 47225, h: 47241, l: 47148, c: 47179 }],
+  )
+  globalThis.fetch = async (url) => {
+    const u = String(url)
+    if (u.includes('coingecko')) {
+      const now = Date.now()
+      return { ok: true, json: async () => [[now - 900000, 100, 110, 95, 105]] }
+    }
+    return { ok: false, status: 403, json: async () => ({}) }
+  }
+  const candles = await fetchTokenCandles('ETH', '1D')
+  assert.equal(candles[0].c, 105)
+})

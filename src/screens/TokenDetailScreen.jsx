@@ -73,7 +73,7 @@ export default function TokenDetailScreen({ asset, onBack, onNav }) {
   const [range, setRange] = useState('1D')
   const [mode, setMode] = useState('line') // line | candles
   const [candles, setCandles] = useState(null)
-  const [chartError, setChartError] = useState(false)
+  const [chartError, setChartError] = useState('')
   const [showReceive, setShowReceive] = useState(false)
   const feed = hasPriceFeed(asset.symbol)
 
@@ -81,9 +81,9 @@ export default function TokenDetailScreen({ asset, onBack, onNav }) {
     if (!feed) return
     try {
       setCandles(await fetchTokenCandles(asset.symbol, range))
-      setChartError(false)
-    } catch {
-      setChartError(true)
+      setChartError('')
+    } catch (e) {
+      setChartError(e.message || 'feed unreachable')
     }
   }, [asset.symbol, range, feed])
 
@@ -160,6 +160,7 @@ export default function TokenDetailScreen({ asset, onBack, onNav }) {
           ) : chartError && !candles ? (
             <div style={{ height: 180, display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'center', justifyContent: 'center', fontFamily: 'DM Sans,sans-serif' }}>
               <div style={{ fontSize: 13, color: '#959595' }}>Chart unavailable right now.</div>
+              <div style={{ fontSize: 10, color: '#666', padding: '0 16px', textAlign: 'center' }}>{chartError}</div>
               <button onClick={load} style={{
                 height: 38, padding: '0 20px', borderRadius: 24, border: 'none',
                 background: 'linear-gradient(135deg,#F0834A,#EC641D)', color: '#fff',

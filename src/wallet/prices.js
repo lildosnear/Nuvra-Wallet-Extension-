@@ -95,11 +95,39 @@ async function fetchKraken(symbol, range) {
   return candles
 }
 
+const COINGECKO_IDS = { BTC: 'bitcoin', WBTC: 'bitcoin', ETH: 'ethereum' }
+const COINGECKO_DAYS = { '1H': 1, '1D': 1, '1W': 7, '1M': 30, '1Y': 365 }
+
+// CoinGecko OHLC rows: [timeMs, open, high, low, close], oldest
+// first. Pure, tested.
+export function normaliseCoinGeckoCandles(rows) {
+  if (!Array.isArray(rows)) return []
+  return rows
+    .filter((r) => Array.isArray(r) && r.length >= 5)
+    .map(([t, o, h, l, c]) => ({ t, o, h, l, c }))
+}
+
+async function fetchCoinGecko(symbol, range) {
+  const id = COINGECKO_IDS[symbol]
+  const days = COINGECKO_DAYS[range] || 1
+  const res = await fetch(`https://api.coingecko.com/api/v3/coins/${id}/ohlc?vs_currency=usd&days=${days}`)
+  if (!res.ok) throw new Error(`coingecko read failed (${res.status})`)
+  const { window } = RANGES[range] || RANGES['1D']
+  const cutoff = Date.now() - window * 1000
+  const candles = normaliseCoinGeckoCandles(await res.json()).filter((c) => c.t >= cutoff)
+  if (!candles.length) throw new Error('coingecko read empty')
+  return candles
+}
+
 export async function fetchTokenCandles(symbol, range = '1D') {
   if (!PRICE_PAIRS[symbol]) return null
-  try {
-    return await fetchCoinbase(symbol, range)
-  } catch {
-    return fetchKraken(symbol, range)
+  const errors = []
+  for (const source of [fetchCoinbase, fetchKraken, fetchCoinGecko]) {
+    try {
+      return await source(symbol, range)
+    } catch (e) {
+      errors.push(e.message)
+    }
   }
+  throw new Error(errors.join('; '))
 }
