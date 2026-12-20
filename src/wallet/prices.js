@@ -1,9 +1,11 @@
 // ═══════════════════════════════════════════════════════════════════
 //   NUVRA WALLET — TOKEN PRICE HISTORY (read-only)
 //
-//   Live price and chart candles for the home tokens, from
-//   Coinbase Exchange's public market data (free, no key, verified
-//   live 2026-12-20). Binance was rejected: it geo-blocks. WBTC
+//   Live price and chart candles for the home tokens, from public
+//   market data (free, no key, verified live 2026-12-20). Primary
+//   is Coinbase Exchange; Kraken is the fallback because Coinbase
+//   appears geo-blocked from Nigeria (Desmond's PC, 2026-12-20).
+//   Binance was rejected: it geo-blocks too. WBTC
 //   charts on the BTC pair because its own pair is illiquid and
 //   stale; wrapped BTC tracks BTC. USDC is pegged, BOB and ARCH
 //   have no public pair yet: those return null and the screen
@@ -52,9 +54,21 @@ export function windowChangePct(candles) {
   return ((last - first) / first) * 100
 }
 
-export async function fetchTokenCandles(symbol, range = '1D') {
+const KRAKEN_PAIRS = { BTC: 'XBTUSD', WBTC: 'XBTUSD', ETH: 'ETHUSD' }
+const KRAKEN_INTERVALS = { '1H': 1, '1D': 15, '1W': 60, '1M': 240, '1Y': 1440 }
+
+// Kraken rows: [time, open, high, low, close, vwap, volume, count],
+// prices as strings, oldest first. Pure, tested.
+export function normaliseKrakenCandles(body) {
+  const series = body?.result && Object.values(body.result).find(Array.isArray)
+  if (!series) return []
+  return series.map(([t, o, h, l, c]) => ({
+    t: t * 1000, o: parseFloat(o), h: parseFloat(h), l: parseFloat(l), c: parseFloat(c),
+  }))
+}
+
+async function fetchCoinbase(symbol, range) {
   const pair = PRICE_PAIRS[symbol]
-  if (!pair) return null
   const { granularity, window } = RANGES[range] || RANGES['1D']
   const end = new Date()
   const start = new Date(end.getTime() - window * 1000)
@@ -62,5 +76,30 @@ export async function fetchTokenCandles(symbol, range = '1D') {
     `&start=${start.toISOString()}&end=${end.toISOString()}`
   const res = await fetch(url)
   if (!res.ok) throw new Error(`price read failed (${res.status})`)
-  return normaliseCandles(await res.json())
+  const candles = normaliseCandles(await res.json())
+  if (!candles.length) throw new Error('price read empty')
+  return candles
+}
+
+async function fetchKraken(symbol, range) {
+  const pair = KRAKEN_PAIRS[symbol]
+  const interval = KRAKEN_INTERVALS[range] || 15
+  const res = await fetch(`https://api.kraken.com/0/public/OHLC?pair=${pair}&interval=${interval}`)
+  if (!res.ok) throw new Error(`kraken read failed (${res.status})`)
+  const body = await res.json()
+  if (body.error?.length) throw new Error(`kraken read failed (${body.error[0]})`)
+  const { window } = RANGES[range] || RANGES['1D']
+  const cutoff = Date.now() - window * 1000
+  const candles = normaliseKrakenCandles(body).filter((c) => c.t >= cutoff)
+  if (!candles.length) throw new Error('kraken read empty')
+  return candles
+}
+
+export async function fetchTokenCandles(symbol, range = '1D') {
+  if (!PRICE_PAIRS[symbol]) return null
+  try {
+    return await fetchCoinbase(symbol, range)
+  } catch {
+    return fetchKraken(symbol, range)
+  }
 }

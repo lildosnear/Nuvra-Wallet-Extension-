@@ -39,3 +39,25 @@ test('fetchTokenCandles hits the coinbase pair and returns null without a feed',
   assert.equal(out[0].c, 2.5)
   assert.equal(await fetchTokenCandles('ARCH', '1D'), null)
 })
+
+import { normaliseKrakenCandles } from '../src/wallet/prices.js'
+
+test('kraken candles normalise and coinbase failure falls back', async () => {
+  const body = { error: [], result: { XXBTZUSD: [
+    [1797133500, '1471.68', '1472.80', '1469.61', '1470.27', '1471.91', '105.8', 187],
+  ], last: 1797133500 } }
+  const out = normaliseKrakenCandles(body)
+  assert.equal(out[0].o, 1471.68)
+  assert.equal(out[0].t, 1797133500000)
+
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('coinbase')) return { ok: false, status: 403, json: async () => ({}) }
+    assert.ok(String(url).includes('api.kraken.com/0/public/OHLC?pair=XBTUSD&interval=15'))
+    const now = Math.floor(Date.now() / 1000)
+    return { ok: true, json: async () => ({ error: [], result: { XXBTZUSD: [
+      [now - 900, '100', '110', '95', '105', '102', '1', 10],
+    ] } }) }
+  }
+  const candles = await fetchTokenCandles('BTC', '1D')
+  assert.equal(candles[0].c, 105)
+})

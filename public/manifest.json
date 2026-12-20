@@ -28,6 +28,7 @@
     "https://rpc.testnet.arch.network/*",
     "https://perps.arch.network/*",
     "https://api.exchange.coinbase.com/*",
+    "https://api.kraken.com/*",
     "http://localhost:8787/*"
   ]
 }
