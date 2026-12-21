@@ -1,33 +1,32 @@
 import React, { useState } from 'react'
 import { useWallet } from '../wallet/WalletContext'
 import { getChain, MOCK_ADDRESSES } from '../chains/registry'
+import { qrMatrix } from '../wallet/qr'
 
 // ── QR Code SVG ──────────────────────────────────────────────────────────────
-function QRCode({ size = 160 }) {
-  const cell = 6, cols = Math.floor(size / cell)
+// A real encoding of the address (see wallet/qr.js), drawn in the
+// design's white on dark style with a quiet zone around the modules.
+// The centre badge sits over the code; level Q error correction
+// keeps it scannable.
+function QRCode({ size = 160, value }) {
+  const matrix = qrMatrix(value)
+  const quiet = 2
+  const total = matrix.length + quiet * 2
   const cells = []
-  for (let i = 0; i < cols; i++) {
-    for (let j = 0; j < cols; j++) {
-      const v = (i * 17 + j * 13 + 294) % 100
-      if (v < 45 || ((i < 4 || i > cols - 5) && (j < 4 || j > cols - 5) && v < 90)) {
-        cells.push(<rect key={`${i}-${j}`} x={j*cell} y={i*cell} width={cell-1} height={cell-1} rx="1" fill="#fff"/>)
+  matrix.forEach((row, r) => {
+    row.forEach((dark, c) => {
+      if (dark) {
+        cells.push(<rect key={`${r}-${c}`} x={c + quiet} y={r + quiet} width={1.02} height={1.02} fill="#fff"/>)
       }
-    }
-  }
-  const corner = (x, y) => (
-    <g key={`c${x}${y}`}>
-      <rect x={x} y={y} width={cell*7} height={cell*7} rx="4" fill="#fff"/>
-      <rect x={x+cell} y={y+cell} width={cell*5} height={cell*5} rx="3" fill="#1a1a24"/>
-      <rect x={x+cell*2} y={y+cell*2} width={cell*3} height={cell*3} rx="2" fill="#fff"/>
-    </g>
-  )
+    })
+  })
+  const badge = total * 0.17
   return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
-      <rect width={size} height={size} fill="#1a1a24" rx="14"/>
+    <svg width={size} height={size} viewBox={`0 0 ${total} ${total}`}>
+      <rect width={total} height={total} fill="#1a1a24" rx={total * 0.075}/>
       {cells}
-      {corner(0,0)}{corner(size-cell*7,0)}{corner(0,size-cell*7)}
-      <rect x={size/2-16} y={size/2-16} width={32} height={32} rx={8} fill="#EC641D"/>
-      <image href="/logo_nv_orange.png" x={size/2-14} y={size/2-14} width={28} height={28}/>
+      <rect x={total/2 - badge/2} y={total/2 - badge/2} width={badge} height={badge} rx={badge * 0.25} fill="#EC641D"/>
+      <image href="/logo_nv_orange.png" x={total/2 - badge * 0.44} y={total/2 - badge * 0.44} width={badge * 0.88} height={badge * 0.88}/>
     </svg>
   )
 }
@@ -65,7 +64,7 @@ export default function ReceiveModal({ onClose, chainId }) {
       <div style={{ flex:1, overflowY:'auto', scrollbarWidth:'none', display:'flex', flexDirection:'column', alignItems:'center', padding:'52px 24px 24px' }}>
         <div style={{ fontFamily:'DM Sans,sans-serif', fontSize:18, fontWeight:700, color:'#fff', textAlign:'center', marginBottom:24 }}>Top-up Wallet</div>
         <div style={{ background:'#1A1A1A', borderRadius:32, padding:14, marginBottom:16, boxShadow:'0 12px 40px rgba(0,0,0,0.6)', border:'1px solid rgba(255,255,255,0.06)' }}>
-          <QRCode size={188}/>
+          <QRCode size={188} value={address}/>
         </div>
         <div style={{ width:90, height:28, background:'#000', border:'1px solid rgba(255,255,255,0.12)', borderRadius:20, display:'flex', alignItems:'center', justifyContent:'center', fontSize:11, color:'#fff', fontFamily:'DM Sans,sans-serif', marginBottom:28 }}>Scan code</div>
         <div style={{ fontFamily:'DM Sans,sans-serif', fontSize:18, fontWeight:700, color:'#fff', textAlign:'center', marginBottom:6 }}>Your Wallet Address</div>

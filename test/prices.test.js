@@ -80,3 +80,31 @@ test('coingecko is the third fallback', async () => {
   const candles = await fetchTokenCandles('ETH', '1D')
   assert.equal(candles[0].c, 105)
 })
+
+import { normaliseArchCandles } from '../src/wallet/prices.js'
+
+test('arch perps index candles are the final fallback', async () => {
+  // BTC-PERP: lots_per_unit 1,000,000, so atoms read as dollars.
+  assert.deepEqual(
+    normaliseArchCandles([{ t: 1797792480000, o: 46831, h: 46844, l: 46803, c: 46809 }], 1000000),
+    [{ t: 1797792480000, o: 46831, h: 46844, l: 46803, c: 46809 }],
+  )
+  // ETH-PERP: lots_per_unit 10,000, so 155066 atoms = $1,550.66.
+  assert.equal(normaliseArchCandles([{ t: 1, o: 155066, h: 155066, l: 155066, c: 155066 }], 10000)[0].c, 1550.66)
+  assert.deepEqual(normaliseArchCandles(null, 1000000), [])
+
+  globalThis.fetch = async (url) => {
+    const u = String(url)
+    if (u.includes('perps.arch.network/v2/markets')) {
+      return { ok: true, json: async () => [{ market: 0, symbol: 'BTC-PERP', lots_per_unit: 1000000 }] }
+    }
+    if (u.includes('perps.arch.network/v2/candles')) {
+      assert.ok(u.includes('market=0&interval=15m&limit=96'))
+      const now = Date.now()
+      return { ok: true, json: async () => [{ t: now - 900000, o: 100, h: 110, l: 95, c: 105 }] }
+    }
+    return { ok: false, status: 403, json: async () => ({}) }
+  }
+  const candles = await fetchTokenCandles('BTC', '1D')
+  assert.equal(candles[0].c, 105)
+})

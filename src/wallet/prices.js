@@ -4,8 +4,11 @@
 //   Live price and chart candles for the home tokens, from public
 //   market data (free, no key, verified live 2026-12-20). Primary
 //   is Coinbase Exchange; Kraken is the fallback because Coinbase
-//   appears geo-blocked from Nigeria (Desmond's PC, 2026-12-20).
-//   Binance was rejected: it geo-blocks too. WBTC
+//   appears geo-blocked from Nigeria (Desmond's PC, 2026-12-20),
+//   then CoinGecko, then Arch Prime's own index candles as the
+//   final fallback: that host already loaded on Desmond's PC for
+//   the perps markets the same day, and its history runs past a
+//   year. Binance was rejected: it geo-blocks too. WBTC
 //   charts on the BTC pair because its own pair is illiquid and
 //   stale; wrapped BTC tracks BTC. USDC is pegged, BOB and ARCH
 //   have no public pair yet: those return null and the screen
@@ -119,10 +122,52 @@ async function fetchCoinGecko(symbol, range) {
   return candles
 }
 
+const ARCH_PERP_SYMBOLS = { BTC: 'BTC-PERP', WBTC: 'BTC-PERP', ETH: 'ETH-PERP' }
+const ARCH_INTERVALS = {
+  '1H': { interval: '1m', limit: 60 },
+  '1D': { interval: '15m', limit: 96 },
+  '1W': { interval: '1h', limit: 168 },
+  '1M': { interval: '4h', limit: 180 },
+  '1Y': { interval: '1d', limit: 365 },
+}
+
+// Arch Prime index candles: { t (ms), o, h, l, c } in collateral
+// atoms per lot; dollars per unit = atoms * lots_per_unit / 1e6
+// (6-decimal collateral, same conversion as wallet/perps.js).
+// Pure, tested.
+export function normaliseArchCandles(rows, lotsPerUnit) {
+  if (!Array.isArray(rows) || !lotsPerUnit) return []
+  const usd = (atoms) => (atoms * lotsPerUnit) / 1e6
+  return rows
+    .filter((r) => r && r.t != null && r.o != null)
+    .map((r) => ({ t: r.t, o: usd(r.o), h: usd(r.h), l: usd(r.l), c: usd(r.c) }))
+    .sort((a, b) => a.t - b.t)
+}
+
+async function fetchArchPerps(symbol, range) {
+  const perpSymbol = ARCH_PERP_SYMBOLS[symbol]
+  const { interval, limit } = ARCH_INTERVALS[range] || ARCH_INTERVALS['1D']
+  const marketsRes = await fetch('https://perps.arch.network/v2/markets')
+  if (!marketsRes.ok) throw new Error(`arch read failed (${marketsRes.status})`)
+  const markets = await marketsRes.json()
+  const market = Array.isArray(markets) && markets.find((m) => m.symbol === perpSymbol)
+  if (!market) throw new Error('arch read empty')
+  const res = await fetch(
+    `https://perps.arch.network/v2/candles?market=${market.market}&interval=${interval}&limit=${limit}`,
+  )
+  if (!res.ok) throw new Error(`arch read failed (${res.status})`)
+  const { window } = RANGES[range] || RANGES['1D']
+  const cutoff = Date.now() - window * 1000
+  const candles = normaliseArchCandles(await res.json(), market.lots_per_unit)
+    .filter((c) => c.t >= cutoff)
+  if (!candles.length) throw new Error('arch read empty')
+  return candles
+}
+
 export async function fetchTokenCandles(symbol, range = '1D') {
   if (!PRICE_PAIRS[symbol]) return null
   const errors = []
-  for (const source of [fetchCoinbase, fetchKraken, fetchCoinGecko]) {
+  for (const source of [fetchCoinbase, fetchKraken, fetchCoinGecko, fetchArchPerps]) {
     try {
       return await source(symbol, range)
     } catch (e) {
