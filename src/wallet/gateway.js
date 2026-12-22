@@ -27,6 +27,21 @@ export const BRIDGE_PAIRS = [
     to: { symbol: 'USDC', chain: 'ethereum', chainLabel: 'Ethereum', token: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', decimals: 6, img: '/home/token_usdc.png' },
   },
   {
+    id: 'btc-usdt-ethereum',
+    from: { symbol: 'BTC', chain: 'bitcoin', chainLabel: 'Bitcoin', token: BTC_TOKEN, decimals: 8, img: '/home/token_btc.png' },
+    to: { symbol: 'USDT', chain: 'ethereum', chainLabel: 'Ethereum', token: '0xdAC17F958D2ee523a2206206994597C13D831ec7', decimals: 6, img: '/home/token_usdt.png' },
+  },
+  {
+    id: 'btc-usdc-arbitrum',
+    from: { symbol: 'BTC', chain: 'bitcoin', chainLabel: 'Bitcoin', token: BTC_TOKEN, decimals: 8, img: '/home/token_btc.png' },
+    to: { symbol: 'USDC', chain: 'arbitrum', chainLabel: 'Arbitrum', token: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831', decimals: 6, img: '/home/token_usdc.png' },
+  },
+  {
+    id: 'btc-cbbtc-base',
+    from: { symbol: 'BTC', chain: 'bitcoin', chainLabel: 'Bitcoin', token: BTC_TOKEN, decimals: 8, img: '/home/token_btc.png' },
+    to: { symbol: 'cbBTC', chain: 'base', chainLabel: 'Base', token: '0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf', decimals: 8, img: '/home/token_btc.png' },
+  },
+  {
     id: 'btc-wbtc-ethereum',
     from: { symbol: 'BTC', chain: 'bitcoin', chainLabel: 'Bitcoin', token: BTC_TOKEN, decimals: 8, img: '/home/token_btc.png' },
     to: { symbol: 'WBTC', chain: 'ethereum', chainLabel: 'Ethereum', token: '0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599', decimals: 8, img: '/home/token_btc.png' },
