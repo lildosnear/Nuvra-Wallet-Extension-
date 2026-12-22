@@ -13,6 +13,30 @@ import {
 
 const fmtUsd = (v, digits = 2) =>
   v == null ? '—' : `$${v.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`
+const MARKET_ICONS = new Set(["AAOI", "AAPL", "AAVE", "ABBV", "ACN", "ADA", "ADBE", "AERO", "AKAM", "ALAB", "AMAT", "AMC", "AMD", "AMGN", "AMZN", "ANET", "ANT", "APLD", "APP", "APT", "ARB", "ARM", "ARTY", "ASML", "ASTER", "ASTS", "AVAX", "AVGO", "AXTI", "BABA", "BAC", "BCH", "BE", "BITO", "BMNR", "BNB", "BRKB", "BTC", "BWET", "BX", "BYD", "BZ", "CAT", "CBRS", "CCJ", "CEG", "CIEN", "CL", "COHR", "COIN", "COST", "CRCL", "CRDO", "CRM", "CRML", "CRWD", "CRWV", "CSCO", "CVNA", "DDOG", "DELL", "DIS", "DJT", "DKNG", "DOGE", "EBAY", "EIDO", "ENA", "EQT", "ETH", "ETN", "EWJ", "EWT", "EWY", "EWZ", "EWZS", "FARTCOIN", "FF", "FIL", "FLEX", "FLNC", "FRHC", "GDX", "GEV", "GLW", "GME", "GOOGL", "GPRO", "GRASS", "GS", "GTLB", "HD", "HIMS", "HOOD", "HPE", "HUT", "HYPE", "IBIT", "IBKR", "IBM", "IGV", "INJ", "INTC", "INTW", "IONQ", "IREN", "IWM", "JNJ", "JPM", "JUP", "KLAC", "KO", "KORU", "KSTR", "LINK", "LIT", "LITE", "LLY", "LRCX", "LTC", "MARA", "MCD", "MDB", "MDT", "MELI", "META", "MP", "MRK", "MRNA", "MRVL", "MSFT", "MSTR", "MSTU", "MU", "MUU", "MVLL", "NBIS", "NEAR", "NET", "NFLX", "NKE", "NOK", "NOW", "NU", "NVDA", "NVDL", "NVO", "OKLO", "ONDO", "ONDS", "OP", "ORCL", "OXY", "PANW", "PATH", "PAXG", "PAYP", "PDD", "PENG", "PFE", "PLTR", "PYPL", "QCOM", "QQQ", "RDDT", "RDW", "RIVN", "RKLB", "RUM", "SHOP", "SKDD", "SKHY", "SKUU", "SKY", "SMCI", "SMH", "SMR", "SNDK", "SNOW", "SNPS", "SNXX", "SOFI", "SOL", "SONY", "SOXL", "SOXS", "SOXX", "SPCX", "SPY", "SQQQ", "STM", "STRC", "STRK", "SUI", "TAO", "TBT", "TEAM", "TEM", "TER", "TIA", "TMF", "TQQQ", "TSLA", "TSLL", "TSM", "TTWO", "TWST", "TXN", "TZA", "UBER", "UNH", "UNI", "URNM", "USAR", "UVXY", "V", "VIRTUAL", "VKTX", "VRT", "VST", "VVV", "WDC", "WEN", "WLD", "WMT", "XBI", "XLE", "XMR", "XOM", "XRP", "ZCSH", "ZEC", "ZM", "ZRO", "ZS"])
+
+const CRYPTO = new Set(['BTC','ETH','SOL','ZEC','XRP','HYPE','NEAR','BNB','DOGE','ENA','ADA','SUI','UNI','PAXG','AAVE','LINK','INJ','AVAX','WLD','TAO','LTC','BCH','XMR','FIL','ANT','ARB','OP','JUP','TIA','ONDO','VIRTUAL','FARTCOIN','GRASS','ZRO','ASTER','AERO','APT','STRK','SKY','VVV','LIT','ZAMA','USELESS','MARSCOIN','GIGADEV','RAYSOL','RIVER','LYTE','MOONSHOT','TAKE'])
+
+function MarketIcon({ symbol, size = 32 }) {
+  const base = baseSymbol(symbol)
+  if (MARKET_ICONS.has(base)) {
+    return (
+      <img src={`/perps/${base}.png`} alt={base} style={{
+        width: size, height: size, borderRadius: '50%', objectFit: 'cover',
+        flexShrink: 0,
+      }} />
+    )
+  }
+  return (
+    <div style={{
+      width: size, height: size, borderRadius: '50%', flexShrink: 0,
+      background: '#2A2A2A', color: '#fff',
+      display: 'flex', alignItems: 'center', justifyContent: 'center',
+      fontFamily: 'DM Sans,sans-serif', fontWeight: 700, fontSize: size * 0.32,
+    }}>{base.slice(0, 2)}</div>
+  )
+}
+
 const fmtPrice = (v) => (v == null ? '—' : fmtUsd(v, v < 1 ? 4 : 2))
 const fmtPct = (v) => (v == null ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`)
 const baseSymbol = (s) => (s || '').replace(/-PERP$/, '')
@@ -256,6 +280,16 @@ export default function PerpsScreen({ onBack }) {
   const [marketsError, setMarketsError] = useState(false)
   const [accountState, setAccountState] = useState({ state: 'loading' })
   const [search, setSearch] = useState('')
+  const [tab, setTab] = useState('All')
+  const [favs, setFavs] = useState(() => {
+    try { return new Set(JSON.parse(localStorage.getItem('nuvra:perps:favs') || '[]')) } catch { return new Set() }
+  })
+  const toggleFav = (sym) => setFavs((prev) => {
+    const next = new Set(prev)
+    if (next.has(sym)) next.delete(sym); else next.add(sym)
+    try { localStorage.setItem('nuvra:perps:favs', JSON.stringify([...next])) } catch {}
+    return next
+  })
   const [selectedMarketId, setSelectedMarketId] = useState(null)
 
   const accountHex = useMemo(
@@ -291,10 +325,11 @@ export default function PerpsScreen({ onBack }) {
   const filtered = useMemo(() => {
     if (!markets) return []
     const q = search.trim().toUpperCase()
+    const byTab = markets.filter((m) => tab === 'All' || (tab === 'Favorites' ? favs.has(m.symbol) : (tab === 'Crypto') === CRYPTO.has(baseSymbol(m.symbol))))
     return markets
       .filter((m) => !q || m.symbol.includes(q))
       .sort((a, b) => (b.volume_24h || 0) - (a.volume_24h || 0))
-  }, [markets, search])
+  }, [markets, search, tab, favs])
 
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', background: '#101010', position: 'relative', overflow: 'hidden' }}>
@@ -333,11 +368,42 @@ export default function PerpsScreen({ onBack }) {
           borderRadius: 24, padding: '0 14px', height: 42, marginBottom: 12, boxSizing: 'border-box',
         }}>
           <input
-            placeholder="Search markets"
+            placeholder="Search assets"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             style={{ flex: 1, background: 'transparent', border: 'none', outline: 'none', color: '#fff', fontFamily: 'DM Sans,sans-serif', fontSize: 13, minWidth: 0 }}
           />
+        </div>
+
+        <div style={{
+          display: 'flex', gap: 6, marginBottom: 4, overflowX: 'auto', paddingBottom: 4,
+          fontFamily: 'DM Sans,sans-serif',
+        }}>
+          <button disabled title="Spot lands when Arch opens the spot API" style={{
+            border: 'none', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 600,
+            fontFamily: 'DM Sans,sans-serif', background: '#1F1F1F', color: '#666', flexShrink: 0,
+          }}>Spot</button>
+          <button style={{
+            border: 'none', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 600,
+            fontFamily: 'DM Sans,sans-serif', background: '#2E2E2E', color: '#fff', flexShrink: 0, cursor: 'pointer',
+          }}>Perps</button>
+          {['All', 'Favorites', 'Crypto', 'TradFi'].map((t) => (
+            <button key={t} onClick={() => setTab(t)} style={{
+              border: 'none', cursor: 'pointer', borderRadius: 8, padding: '6px 12px', flexShrink: 0,
+              fontSize: 12, fontWeight: 600, fontFamily: 'DM Sans,sans-serif',
+              background: tab === t ? '#2E2E2E' : '#1F1F1F',
+              color: tab === t ? '#fff' : '#959595',
+            }}>{t}</button>
+          ))}
+        </div>
+        <div style={{
+          display: 'flex', alignItems: 'center', gap: 10, padding: '6px 4px',
+          fontFamily: 'DM Sans,sans-serif', fontSize: 11, color: '#959595',
+        }}>
+          <div style={{ width: 16 }} />
+          <div style={{ flex: 1 }}>Asset</div>
+          <div style={{ width: 92, textAlign: 'right' }}>Price</div>
+          <div style={{ width: 64, textAlign: 'right' }}>24h</div>
         </div>
 
         {marketsError && !markets ? (
@@ -370,26 +436,22 @@ export default function PerpsScreen({ onBack }) {
           const lev = maxLeverage(m)
           return (
             <div key={m.market} onClick={() => setSelectedMarketId(m.market)} style={{
-              display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', cursor: 'pointer',
-              background: '#1A1A1A', border: '1px solid rgba(255,255,255,0.05)',
-              borderRadius: 16, marginBottom: 10, fontFamily: 'DM Sans,sans-serif',
+              display: 'flex', alignItems: 'center', gap: 10, padding: '10px 4px', cursor: 'pointer',
+              borderBottom: '1px solid rgba(255,255,255,0.04)', fontFamily: 'DM Sans,sans-serif',
             }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 14, fontWeight: 700, color: '#fff' }}>{baseSymbol(m.symbol)}</div>
-                <div style={{ fontSize: 11, color: '#959595' }}>
-                  {lev ? `up to ${lev}x` : 'perpetual'}
-                  {m.funding_rate_ppm_per_hour != null
-                    ? ` · funding ${(m.funding_rate_ppm_per_hour / 10000).toFixed(4)}%/h`
-                    : ''}
-                </div>
+              <div onClick={(e) => { e.stopPropagation(); toggleFav(m.symbol) }} style={{
+                width: 16, textAlign: 'center', fontSize: 14, lineHeight: 1,
+                color: favs.has(m.symbol) ? '#EC641D' : '#666',
+              }}>{favs.has(m.symbol) ? '★' : '☆'}</div>
+              <MarketIcon symbol={m.symbol} size={28} />
+              <div style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {m.symbol}
               </div>
-              <div style={{ textAlign: 'right' }}>
-                <div style={{ fontSize: 14, fontWeight: 700, color: '#fff' }}>
-                  {fmtPrice(priceUsd(m.mark_price, m.lots_per_unit))}
-                </div>
-                <div style={{ fontSize: 11, fontWeight: 600, color: change == null ? '#959595' : change >= 0 ? '#2ecc71' : '#ff5c5c' }}>
-                  {fmtPct(change)} 24h
-                </div>
+              <div style={{ width: 92, textAlign: 'right', fontSize: 13, fontWeight: 600, color: '#fff' }}>
+                {fmtPrice(priceUsd(m.mark_price, m.lots_per_unit))}
+              </div>
+              <div style={{ width: 64, textAlign: 'right', fontSize: 12, fontWeight: 600, color: change == null ? '#959595' : change >= 0 ? '#16C784' : '#F6465D' }}>
+                {fmtPct(change)}
               </div>
             </div>
           )
