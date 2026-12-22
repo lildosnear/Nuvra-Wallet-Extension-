@@ -30,6 +30,7 @@
     "https://api.exchange.coinbase.com/*",
     "https://api.kraken.com/*",
     "https://api.coingecko.com/*",
+    "https://gateway-api-mainnet.gobob.xyz/*",
     "http://localhost:8787/*"
   ]
 }
