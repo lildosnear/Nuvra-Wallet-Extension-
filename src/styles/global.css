@@ -90,6 +90,12 @@ width: 375px;
 }
 .scroll-body::-webkit-scrollbar { display: none; }
 
+/* No visible scrollbars anywhere in the extension: scrolling still
+   works, the bars just never draw (Windows Chrome showed white
+   native bars over the bridge route sheet, 2026-12-25). */
+* { scrollbar-width: none; }
+*::-webkit-scrollbar { display: none; }
+
 /* ── Bottom Navigation ── */
 .bottom-nav {
   flex-shrink: 0;

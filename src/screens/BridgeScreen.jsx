@@ -53,7 +53,7 @@ function PairModal({ pairs, current, onSelect, onClose }) {
             }}>{c}</button>
           ))}
         </div>
-        <div style={{ overflowY: 'auto' }}>
+        <div style={{ overflowY: 'auto', overflowX: 'hidden' }}>
           {shown.slice(0, 200).map((p) => (
             <div key={p.id} onClick={() => { onSelect(p); onClose() }}
               style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 20px', cursor: 'pointer', borderBottom: '1px solid rgba(255,255,255,0.05)', background: p.id === current?.id ? 'rgba(236,100,29,0.08)' : 'transparent' }}>
