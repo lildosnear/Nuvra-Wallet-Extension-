@@ -72,3 +72,42 @@ test('fetchQuote builds the documented request', async () => {
   assert.equal(q.output, 0.0052)
   assert.equal(q.feesUsd, 5.6)
 })
+
+test('catalogue resolves verified tokens and drops unknown ones', async () => {
+  const { cataloguePairs } = await import('../src/wallet/gateway.js')
+  const pairs = cataloguePairs([
+    { srcChain: 'bitcoin', dstChain: 'tron', srcToken: '0x0000000000000000000000000000000000000000', dstToken: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t' },
+    { srcChain: 'bitcoin', dstChain: 'solana', srcToken: '0x0000000000000000000000000000000000000000', dstToken: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v' },
+    { srcChain: 'bitcoin', dstChain: 'solana', srcToken: '0x0000000000000000000000000000000000000000', dstToken: 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB' },
+    { srcChain: 'bitcoin', dstChain: 'base', srcToken: '0x0000000000000000000000000000000000000000', dstToken: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913' },
+    { srcChain: 'bitcoin', dstChain: 'base', srcToken: '0x0000000000000000000000000000000000000000', dstToken: '0x000000000000000000000000000000000000dead' },
+  ])
+  assert.equal(pairs.length, 4)
+  // Tron and Solana are native receive chains now: no external /
+  // paste-your-address handling on any catalogue side.
+  const tron = pairs.find((p) => p.to.chain === 'tron')
+  assert.equal(tron.to.symbol, 'USDT')
+  assert.equal(tron.to.external, undefined)
+  const solana = pairs.filter((p) => p.to.chain === 'solana')
+  assert.deepEqual(solana.map((p) => p.to.symbol).sort(), ['USDC', 'USDT'])
+  for (const p of pairs) {
+    assert.equal(p.from.external, undefined)
+    assert.equal(p.to.external, undefined)
+  }
+})
+
+test('recipient selection: every chain pays the wallet address for that chain', async () => {
+  const { walletAddressForChain } = await import('../src/wallet/gateway.js')
+  const addresses = {
+    bitcoin: 'bc1pwallet', bob: '0xEVMWALLET',
+    tron: 'TWalletTronAddress', solana: 'WalletSolanaAddress',
+  }
+  assert.equal(walletAddressForChain('bitcoin', addresses), 'bc1pwallet')
+  assert.equal(walletAddressForChain('tron', addresses), 'TWalletTronAddress')
+  assert.equal(walletAddressForChain('solana', addresses), 'WalletSolanaAddress')
+  for (const evm of ['ethereum', 'base', 'arbitrum', 'polygon', 'bsc', 'avalanche', 'unichain', 'hyperevm', 'robinhood']) {
+    assert.equal(walletAddressForChain(evm, addresses), '0xEVMWALLET')
+  }
+  assert.equal(walletAddressForChain('tron', null), null)
+  assert.equal(walletAddressForChain('solana', {}), null)
+})

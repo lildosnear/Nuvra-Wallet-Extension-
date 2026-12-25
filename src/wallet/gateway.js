@@ -68,6 +68,65 @@ export function availablePairs(routes) {
   return allPairs().filter(has)
 }
 
+import TOKEN_REGISTRY from './tokenRegistry.json' with { type: 'json' }
+
+export const CHAIN_LABELS = {
+  bitcoin: 'Bitcoin', ethereum: 'Ethereum', base: 'Base', arbitrum: 'Arbitrum',
+  polygon: 'Polygon', bsc: 'BNB Chain', avalanche: 'Avalanche', unichain: 'Unichain',
+  robinhood: 'Robinhood Chain', tron: 'Tron', solana: 'Solana', hyperevm: 'HyperEVM',
+  bob: 'BOB', plasma: 'Plasma',
+}
+
+// Every catalogue chain lands in the wallet: Bitcoin, Tron and
+// Solana have native derived addresses, and every EVM chain shares
+// the one EVM address. No paste-your-address step anywhere.
+export function walletAddressForChain(chain, addresses) {
+  if (!addresses) return null
+  if (chain === 'bitcoin') return addresses.bitcoin ?? null
+  if (chain === 'tron') return addresses.tron ?? null
+  if (chain === 'solana') return addresses.solana ?? null
+  return addresses.bob ?? null
+}
+
+const LOCAL_ICONS = {
+  BTC: '/home/token_btc.png', WBTC: '/home/token_btc.png', cbBTC: '/home/token_btc.png',
+  USDC: '/home/token_usdc.png', USDT: '/home/token_usdt.png', ETH: '/home/token_eth.png',
+}
+
+function resolveSide(chain, token) {
+  if (chain === 'bitcoin') {
+    return { symbol: 'BTC', chain, chainLabel: 'Bitcoin', token: BTC_TOKEN, decimals: 8, img: LOCAL_ICONS.BTC }
+  }
+  const meta = TOKEN_REGISTRY[chain]?.[String(token).toLowerCase()]
+  if (!meta) return null
+  return {
+    symbol: meta.symbol, name: meta.name, chain,
+    chainLabel: CHAIN_LABELS[chain] || chain,
+    token, decimals: meta.decimals,
+    img: LOCAL_ICONS[meta.symbol] || meta.logo || null,
+  }
+}
+
+// Full live catalogue: every route whose both tokens resolve against
+// the verified registry. Unresolvable routes never show. Pure.
+export function cataloguePairs(routes) {
+  if (!Array.isArray(routes)) return []
+  const seen = new Set()
+  const pairs = []
+  for (const r of routes) {
+    const from = resolveSide(r.srcChain, r.srcToken)
+    const to = resolveSide(r.dstChain, r.dstToken)
+    if (!from || !to) continue
+    const id = `${r.srcChain}:${r.srcToken.toLowerCase()}->${r.dstChain}:${r.dstToken.toLowerCase()}`
+    if (seen.has(id)) continue
+    seen.add(id)
+    pairs.push({ id, from, to })
+  }
+  const POPULAR = ['USDC', 'USDT', 'WBTC', 'cbBTC', 'ETH', 'USD1', 'EURC', 'XAUt', 'PAXG', 'tBTC', 'LBTC']
+  const rank = (p) => (p.from.chain === 'bitcoin' ? 0 : 100) + (POPULAR.indexOf(p.to.symbol) === -1 ? 50 : POPULAR.indexOf(p.to.symbol))
+  return pairs.sort((a, b) => rank(a) - rank(b) || a.to.chainLabel.localeCompare(b.to.chainLabel) || a.to.symbol.localeCompare(b.to.symbol))
+}
+
 export async function fetchRoutes() {
   const res = await fetch(`${GATEWAY_BASE}/v4/get-routes`)
   if (!res.ok) throw new Error(`routes read failed (${res.status})`)

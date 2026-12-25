@@ -19,6 +19,8 @@ test('create: 12-word phrase, real address formats, session open', async () => {
   assert.match(addresses.bob, /^0x[0-9a-fA-F]{40}$/)
   assert.equal(addresses['bob-sepolia'], addresses.bob)
   assert.match(addresses.btcTestnet, /^tb1p[0-9a-z]{38,}$/)
+  assert.match(addresses.tron, /^T[1-9A-HJ-NP-Za-km-z]{33}$/)
+  assert.match(addresses.solana, /^[1-9A-HJ-NP-Za-km-z]{32,44}$/)
   assert.equal(await vaultExists(), true)
   assert.equal(isUnlocked(), true)
 })
@@ -54,6 +56,12 @@ test('import: known phrase derives the known Ethereum address', async () => {
   const known = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about'
   const { addresses } = await importVault({ ...CREDS, mnemonic: known })
   assert.equal(addresses.bob, '0x9858EfFD232B4033E47d90003D41EC34EcaEda94')
+  // Native Tron (BIP-44 m/44'/195'/0'/0/0) and Solana (SLIP-0010
+  // ed25519 m/44'/501'/0'/0') vectors for this phrase, verified
+  // against TronWeb.fromMnemonic and ed25519-hd-key + bs58
+  // (independent libraries, 2026-12-25), not this code.
+  assert.equal(addresses.tron, 'TUEZSdKsoDHQMeZwihtdoBiN46zxhGWYdH')
+  assert.equal(addresses.solana, 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk')
   assert.match(addresses.bitcoin, /^bc1p[0-9a-z]{38,}$/)
   // Deterministic: a second import of the same phrase, same wallet.
   const again = await importVault({ ...CREDS, mnemonic: known })

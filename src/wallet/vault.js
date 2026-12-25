@@ -22,6 +22,9 @@ import { NETWORK, TEST_NETWORK } from '@scure/btc-signer'
 import { base64 } from '@scure/base'
 import { argon2id } from 'hash-wasm'
 import { privateKeyToAccount } from 'viem/accounts'
+import { ed25519 } from '@noble/curves/ed25519.js'
+import { hmac } from '@noble/hashes/hmac.js'
+import { sha256, sha512 } from '@noble/hashes/sha2.js'
 
 const VAULT_KEY = 'nuvra:vault:v1'
 const AUTO_LOCK_MS = 5 * 60 * 1000 // session auto-lock after 5 minutes
@@ -97,7 +100,46 @@ export async function aesDecrypt(keyBytes, blob) {
   return new Uint8Array(pt)
 }
 
-// ── Address derivation (BIP-86 taproot + BIP-44 EVM) ─────────────
+// ── Address derivation (BIP-86 taproot + BIP-44 EVM/Tron +
+//    SLIP-0010 ed25519 Solana) ────────────────────────────────────
+// Tron (BIP-44 m/44'/195'/0'/0/0): the address payload is the same
+// 20 bytes an EVM address carries for that key (keccak256 of the
+// uncompressed pubkey, last 20 bytes), prefixed 0x41 and
+// base58check-encoded. TronLink derives the identical address from
+// the same phrase.
+function tronAddress(root) {
+  const child = root.derive("m/44'/195'/0'/0/0")
+  const hex = '0x' + [...child.privateKey].map((b) => b.toString(16).padStart(2, '0')).join('')
+  const evm = privateKeyToAccount(hex).address
+  const payload = new Uint8Array(21)
+  payload[0] = 0x41
+  for (let i = 0; i < 20; i++) payload[1 + i] = parseInt(evm.slice(2 + i * 2, 4 + i * 2), 16)
+  const checksum = sha256(sha256(payload)).slice(0, 4)
+  const full = new Uint8Array(25)
+  full.set(payload)
+  full.set(checksum, 21)
+  return base58.encode(full)
+}
+
+// Solana (SLIP-0010 ed25519, m/44'/501'/0'/0', the Phantom path):
+// hardened-only HMAC-SHA512 derivation from the BIP-39 seed, then
+// base58 of the ed25519 public key.
+function solanaAddress(seedBytes) {
+  const enc32 = (n) => new Uint8Array([(n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff])
+  let I = hmac(sha512, new TextEncoder().encode('ed25519 seed'), seedBytes)
+  let key = I.slice(0, 32)
+  let chain = I.slice(32)
+  for (const index of [44, 501, 0, 0]) {
+    const data = new Uint8Array(37)
+    data.set(key, 1)
+    data.set(enc32(index + 0x80000000), 33)
+    I = hmac(sha512, chain, data)
+    key = I.slice(0, 32)
+    chain = I.slice(32)
+  }
+  return base58.encode(ed25519.getPublicKey(key))
+}
+
 export function deriveAddresses(seedBytes) {
   const root = HDKey.fromMasterSeed(seedBytes)
 
@@ -123,6 +165,11 @@ export function deriveAddresses(seedBytes) {
     // testnet child above, so one key controls both.
     'arch-testnet': base58.encode(btcTestChild.publicKey.slice(1)),
     arch: null,
+    // Native receive addresses (2026-12-25): bridged Tron/Solana
+    // tokens land in the wallet. Balances and sending on these
+    // chains are a follow-up slice.
+    tron: tronAddress(root),
+    solana: solanaAddress(seedBytes),
   }
 }
 

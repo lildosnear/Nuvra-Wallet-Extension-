@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { useWallet } from '../wallet/WalletContext'
-import { fetchRoutes, availablePairs, fetchQuote, reversePair } from '../wallet/gateway'
+import { fetchRoutes, cataloguePairs, fetchQuote, reversePair, walletAddressForChain } from '../wallet/gateway'
 
 // Bridge slice 1 (2026-12-22): real BOB Gateway routes and live
 // quotes. Execution is gated until the mainnet phase; nothing here
@@ -8,7 +8,15 @@ import { fetchRoutes, availablePairs, fetchQuote, reversePair } from '../wallet/
 // real, replacing the mock balances and demo PIN success.
 
 function TokIcon({ t, size = 32 }) {
-  return <img src={t.img} alt={t.symbol} style={{ width: size, height: size, borderRadius: '50%', objectFit: 'contain', flexShrink: 0 }}/>
+  const [broken, setBroken] = useState(false)
+  if (!t.img || broken) {
+    return (
+      <div style={{ width: size, height: size, borderRadius: '50%', background: '#2A2A2A', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'DM Sans,sans-serif', fontWeight: 700, fontSize: size * 0.34, flexShrink: 0 }}>
+        {t.symbol.slice(0, 2)}
+      </div>
+    )
+  }
+  return <img src={t.img} alt={t.symbol} onError={() => setBroken(true)} style={{ width: size, height: size, borderRadius: '50%', objectFit: 'contain', flexShrink: 0 }}/>
 }
 
 const fmt = (n, dp = 6) => n == null ? '—' : n.toLocaleString('en-US', { maximumFractionDigits: dp })
@@ -16,26 +24,60 @@ const fmtUsd = (n) => n == null ? '—' : `$${n.toLocaleString('en-US', { minimu
 const fmtEta = (s) => s == null ? '—' : s < 120 ? `~${Math.round(s)}s` : `~${Math.round(s / 60)} min`
 
 function PairModal({ pairs, current, onSelect, onClose }) {
+  const [query, setQuery] = useState('')
+  const [chain, setChain] = useState('All')
+  const chains = ['All', ...new Set(pairs.map((p) => p.to.chainLabel))]
+  const q = query.trim().toLowerCase()
+  const shown = pairs.filter((p) =>
+    (chain === 'All' || p.to.chainLabel === chain) &&
+    (!q || `${p.from.symbol} ${p.to.symbol} ${p.to.name || ''} ${p.from.chainLabel} ${p.to.chainLabel}`.toLowerCase().includes(q)))
   return (
     <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.85)', zIndex: 80, display: 'flex', alignItems: 'flex-end', backdropFilter: 'blur(8px)' }} onClick={onClose}>
-      <div style={{ width: '100%', background: '#101010', borderRadius: '24px 24px 0 0', border: '1px solid rgba(255,255,255,0.1)', borderBottom: 'none', paddingBottom: 44, animation: 'slideUp 0.3s cubic-bezier(0.4,0,0.2,1)' }} onClick={e => e.stopPropagation()}>
+      <div style={{ width: '100%', maxHeight: '86%', display: 'flex', flexDirection: 'column', background: '#101010', borderRadius: '24px 24px 0 0', border: '1px solid rgba(255,255,255,0.1)', borderBottom: 'none', paddingBottom: 24, animation: 'slideUp 0.3s cubic-bezier(0.4,0,0.2,1)' }} onClick={e => e.stopPropagation()}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '20px 20px 14px' }}>
           <div style={{ fontFamily: 'DM Sans,sans-serif', fontSize: 18, fontWeight: 700, color: '#fff' }}>Bridge Route</div>
           <div onClick={onClose} style={{ width: 36, height: 36, borderRadius: '50%', background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
             <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 2L12 12M12 2L2 12" stroke="#000" strokeWidth="2" strokeLinecap="round"/></svg>
           </div>
         </div>
-        {pairs.map((p) => (
-          <div key={p.id} onClick={() => { onSelect(p); onClose() }}
-            style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 20px', cursor: 'pointer', borderBottom: '1px solid rgba(255,255,255,0.05)', background: p.id === current?.id ? 'rgba(236,100,29,0.08)' : 'transparent' }}>
-            <TokIcon t={p.from} size={40}/>
-            <div style={{ flex: 1 }}>
-              <div style={{ fontSize: 14, fontWeight: 700, color: '#fff', fontFamily: 'DM Sans,sans-serif' }}>{p.from.symbol} to {p.to.symbol}</div>
-              <div style={{ fontSize: 11, color: '#959595', fontFamily: 'DM Sans,sans-serif' }}>{p.from.chainLabel} to {p.to.chainLabel} · BOB Gateway</div>
+        <div style={{ padding: '0 20px 10px' }}>
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search token or chain"
+            style={{ width: '100%', boxSizing: 'border-box', background: '#1F1F1F', border: 'none', outline: 'none', borderRadius: 24, padding: '12px 16px', color: '#fff', fontFamily: 'DM Sans,sans-serif', fontSize: 13 }}/>
+        </div>
+        <div style={{ display: 'flex', gap: 6, padding: '0 20px 12px', overflowX: 'auto', flexShrink: 0 }}>
+          {chains.map((c) => (
+            <button key={c} onClick={() => setChain(c)} style={{
+              border: 'none', cursor: 'pointer', borderRadius: 8, padding: '6px 12px', flexShrink: 0,
+              fontSize: 12, fontWeight: 600, fontFamily: 'DM Sans,sans-serif',
+              background: chain === c ? '#2E2E2E' : '#1F1F1F', color: chain === c ? '#fff' : '#959595',
+            }}>{c}</button>
+          ))}
+        </div>
+        <div style={{ overflowY: 'auto' }}>
+          {shown.slice(0, 200).map((p) => (
+            <div key={p.id} onClick={() => { onSelect(p); onClose() }}
+              style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 20px', cursor: 'pointer', borderBottom: '1px solid rgba(255,255,255,0.05)', background: p.id === current?.id ? 'rgba(236,100,29,0.08)' : 'transparent' }}>
+              <TokIcon t={p.from} size={40}/>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 14, fontWeight: 700, color: '#fff', fontFamily: 'DM Sans,sans-serif' }}>{p.from.symbol} to {p.to.symbol}</div>
+                <div style={{ fontSize: 11, color: '#959595', fontFamily: 'DM Sans,sans-serif' }}>
+                  {p.from.chainLabel} to {p.to.chainLabel} · into your wallet
+                </div>
+              </div>
+              <TokIcon t={p.to} size={40}/>
             </div>
-            <TokIcon t={p.to} size={40}/>
-          </div>
-        ))}
+          ))}
+          {shown.length === 0 && (
+            <div style={{ padding: '24px 20px', textAlign: 'center', color: '#959595', fontSize: 13, fontFamily: 'DM Sans,sans-serif' }}>
+              No routes match your search.
+            </div>
+          )}
+          {shown.length > 200 && (
+            <div style={{ padding: '14px 20px', textAlign: 'center', color: '#959595', fontSize: 12, fontFamily: 'DM Sans,sans-serif' }}>
+              Showing 200 of {shown.length} routes. Search to narrow it down.
+            </div>
+          )}
+        </div>
       </div>
     </div>
   )
@@ -107,16 +149,16 @@ export default function BridgeScreen() {
     fetchRoutes()
       .then((routes) => {
         if (!live) return
-        const available = availablePairs(routes)
+        const available = cataloguePairs(routes)
         setPairs(available)
-        setPair((p) => p || available[0] || null)
+        setPair((p) => p || available.find((x) => x.from.chain === 'bitcoin' && x.to.symbol === 'USDC' && x.to.chain === 'base') || available[0] || null)
       })
       .catch((e) => { if (live) { setPairs([]); setRoutesError(e.message) } })
     return () => { live = false }
   }, [])
 
-  const senderFor = (side) => side.chain === 'bitcoin' ? addresses?.bitcoin : addresses?.bob
-  const recipientFor = (side) => side.chain === 'bitcoin' ? addresses?.bitcoin : addresses?.bob
+  const senderFor = (side) => walletAddressForChain(side.chain, addresses)
+  const recipientFor = (side) => walletAddressForChain(side.chain, addresses)
 
   useEffect(() => {
     const value = parseFloat(amount)
