@@ -111,3 +111,26 @@ test('recipient selection: every chain pays the wallet address for that chain', 
   assert.equal(walletAddressForChain('tron', null), null)
   assert.equal(walletAddressForChain('solana', {}), null)
 })
+
+test('every catalogue token has an icon and bundled icons exist on disk', async () => {
+  const { existsSync } = await import('node:fs')
+  const registry = (await import('../src/wallet/tokenRegistry.json', { with: { type: 'json' } })).default
+  // Tron/Solana registry entries carry no logo: gateway LOCAL_ICONS
+  // covers USDT/USDC symbols with bundled home icons.
+  for (const [chain, tokens] of Object.entries(registry)) {
+    for (const t of Object.values(tokens)) {
+      if (chain === 'tron' || chain === 'solana') continue
+      assert.ok(t.logo, `${chain} ${t.symbol} has no logo`)
+      if (t.logo.startsWith('/')) {
+        assert.ok(existsSync(new URL(`../public${t.logo}`, import.meta.url)),
+          `${chain} ${t.symbol} bundled logo missing on disk: ${t.logo}`)
+      }
+    }
+  }
+  // Robinhood stock tokens all use bundled icons, never remote or
+  // letter tiles (Desmond spotted LL/LU/ME/MS tiles 2026-12-25).
+  for (const t of Object.values(registry.robinhood)) {
+    if (['CASHCAT', 'cbBTC', 'PONS', 'SFI', 'USDG', 'W0G'].includes(t.symbol)) continue
+    assert.equal(t.logo, `/perps/${t.symbol}.png`, `robinhood ${t.symbol} logo`)
+  }
+})
