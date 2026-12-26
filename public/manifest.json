@@ -31,6 +31,10 @@
     "https://api.kraken.com/*",
     "https://api.coingecko.com/*",
     "https://gateway-api-mainnet.gobob.xyz/*",
+    "https://api.trongrid.io/*",
+    "https://nile.trongrid.io/*",
+    "https://api.mainnet-beta.solana.com/*",
+    "https://api.devnet.solana.com/*",
     "http://localhost:8787/*"
   ]
 }

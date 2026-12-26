@@ -2,14 +2,14 @@ import React, { useState, useRef, useEffect } from 'react'
 import SlideButton from '../components/SlideButton'
 import PinModal from '../components/PinModal'
 import { useWallet } from '../wallet/WalletContext'
-import { ASSETS } from '../data/constants'
+import { ASSETS, TRON_SOLANA_TOKENS } from '../data/constants'
 import { getChain } from '../chains/registry'
 import { validateAddress, detectAddressFamily, familyLabel } from '../chains/adapter'
 import { getSendRoute, validateSendAddress, estimateSend, sendToken } from '../wallet/send'
 import { verifyPin } from '../wallet/vault'
 
 // Indicative prices, the same static table the dashboard uses.
-const FIAT_USD = { BTC: 67647.62, ETH: 3225, ARCH: 1.48 }
+const FIAT_USD = { BTC: 67647.62, ETH: 3225, ARCH: 1.48, USDT: 1, USDC: 1 }
 const fiatOf = (symbol, amount) => {
   const p = FIAT_USD[symbol]
   const n = parseFloat(amount)
@@ -23,14 +23,37 @@ const TOKEN_IMG = {
   tBTC: '/home/token_btc.png',
   ETH:  '/home/token_eth.png',
   USDC: '/home/token_usdc.png',
+  USDT: '/home/token_usdt.png',
+  TRX:  '/home/token_trx.png',
+  SOL:  '/home/token_sol.png',
   ARCH: '/home/token_arch.png',
 }
 
 // Sendable tokens for a chain, derived from the chain-tagged assets.
-function tokensForChain(chainId) {
-  return ASSETS
+// Tron and Solana tokens (2026-12-25) join the list here, not the
+// dashboard: their balances are live mainnet reads, sends run on
+// testnet/devnet this phase.
+const fmtLiveBal = (n, symbol) => n === null || n === undefined
+  ? `— ${symbol}`
+  : `${n.toLocaleString(undefined, { maximumFractionDigits: 6 })} ${symbol}`
+function liveTokenBalance(t, liveBalances) {
+  if (!liveBalances) return `— ${t.symbol}`
+  if (t.chain === 'tron') return fmtLiveBal(t.symbol === 'TRX' ? liveBalances.tron?.trx : liveBalances.tron?.usdt, t.symbol)
+  if (t.chain === 'solana') {
+    const v = t.symbol === 'SOL' ? liveBalances.solana?.sol
+      : t.symbol === 'USDC' ? liveBalances.solana?.usdc : liveBalances.solana?.usdt
+    return fmtLiveBal(v, t.symbol)
+  }
+  return null
+}
+function tokensForChain(chainId, liveBalances) {
+  const base = ASSETS
     .filter(a => chainId === 'all' ? a.chain !== 'arch' : a.chain === chainId)
     .map(a => ({ symbol: a.symbol, name: a.chainLabel, chain: a.chain, img: TOKEN_IMG[a.symbol] || null, balance: a.balance }))
+  const extra = TRON_SOLANA_TOKENS
+    .filter(t => chainId === 'all' || t.chain === chainId)
+    .map(t => ({ symbol: t.symbol, name: t.chainLabel, chain: t.chain, img: t.img, balance: liveTokenBalance(t, liveBalances) }))
+  return [...base, ...extra]
 }
 
 function TokIcon({ t, size=32 }) {
@@ -38,7 +61,7 @@ function TokIcon({ t, size=32 }) {
   return <div style={{ width:size, height:size, borderRadius:'50%', background:'rgba(236,100,29,0.2)', display:'flex', alignItems:'center', justifyContent:'center' }}><span style={{ fontSize:size*0.4, color:'#EC641D', fontWeight:700 }}>{t?.symbol?.[0] || '?'}</span></div>
 }
 
-function ConfirmModal({ token, amount, addr, fiatText, feeText, networkLabel, unsupported, onClose, onConfirm }) {
+function ConfirmModal({ token, amount, addr, fiatText, feeText, networkLabel, unsupported, note, onClose, onConfirm }) {
   return (
     <div style={{ position:'absolute', inset:0, background:'rgba(0,0,0,0.82)', zIndex:80, display:'flex', alignItems:'flex-end', backdropFilter:'blur(8px)' }} onClick={onClose}>
       <div style={{ width:'100%', background:'#101010', borderRadius:'24px 24px 0 0', border:'1px solid rgba(255,255,255,0.1)', borderBottom:'none', padding:'0 0 40px', animation:'slideUp 0.3s cubic-bezier(0.4,0,0.2,1)' }} onClick={e => e.stopPropagation()}>
@@ -86,9 +109,14 @@ function ConfirmModal({ token, amount, addr, fiatText, feeText, networkLabel, un
           </div>
         </div>
 
+        {note && !unsupported && (
+          <div style={{ margin:'0 20px 16px', fontSize:12, color:'#959595', fontFamily:'DM Sans,sans-serif', lineHeight:1.6, textAlign:'center' }}>
+            {note}
+          </div>
+        )}
         {unsupported ? (
           <div style={{ margin:'0 20px', fontSize:13, color:'#ff8a5c', fontFamily:'DM Sans,sans-serif', lineHeight:1.6, textAlign:'center' }}>
-            Sending {token.symbol} is not available in this testnet build yet. BTC on Bitcoin Testnet and ETH on BOB Sepolia are live.
+            Sending {token.symbol} is not available in this testnet build yet. BTC on Bitcoin Testnet, ETH on BOB Sepolia, USDT/TRX on Tron Nile and USDC/USDT/SOL on Solana Devnet are live.
           </div>
         ) : (
           <div style={{ display:'flex', justifyContent:'center', paddingBottom:4 }}>
@@ -234,10 +262,10 @@ function SendSuccess({ token, amount, addr, fiatText, explorerUrl, onDone }) {
 
 export default function SendScreen({ onBack, onSuccessView }) {
   const { selectedChainId, liveBalances, refreshBalances } = useWallet()
-  const TOKENS = tokensForChain(selectedChainId)
-  const [tokenSymbol, setTokenSymbol] = useState(null)
-  const token = TOKENS.find(t => t.symbol === tokenSymbol) || TOKENS[0]
-  const setToken = (t) => setTokenSymbol(t.symbol)
+  const TOKENS = tokensForChain(selectedChainId, liveBalances)
+  const [tokenKey, setTokenKey] = useState(null)
+  const token = TOKENS.find(t => `${t.symbol}:${t.chain}` === tokenKey) || TOKENS[0]
+  const setToken = (t) => setTokenKey(`${t.symbol}:${t.chain}`)
   const [amount,  setAmount]  = useState('')
   const [addr,    setAddr]    = useState('')
   const [showTok, setShowTok] = useState(false)
@@ -266,7 +294,11 @@ export default function SendScreen({ onBack, onSuccessView }) {
       ? addrTrimmed.startsWith('bc1')
         ? 'This looks like a Bitcoin mainnet address. This build sends on Bitcoin Testnet only, so paste a tb1 address.'
         : 'Enter a valid Bitcoin Testnet address (tb1…).'
-      : addrFamily && sendChain && addrFamily !== sendChain.addressFormat && !(addrFamily === 'evm' && sendChain.type === 'evm')
+      : route?.kind === 'tron-testnet'
+        ? 'Enter a valid Tron address (T…, 34 characters).'
+        : route?.kind === 'solana-devnet'
+          ? 'Enter a valid Solana address (base58, 32-44 characters).'
+          : addrFamily && sendChain && addrFamily !== sendChain.addressFormat && !(addrFamily === 'evm' && sendChain.type === 'evm')
         ? `This looks like a ${familyLabel(addrFamily)} address. You are sending on ${sendChain.name} — paste a ${sendChain.addressFormatLabel} address, or switch chains.`
         : `Enter a valid ${sendChain ? sendChain.name : ''} address (${sendChain ? sendChain.addressFormatLabel : ''}).`
 
@@ -428,6 +460,9 @@ export default function SendScreen({ onBack, onSuccessView }) {
           feeText={feeInfo?.feeText}
           networkLabel={route?.networkLabel}
           unsupported={!route}
+          note={route?.kind === 'tron-testnet' || route?.kind === 'solana-devnet'
+            ? 'Balances read on mainnet. This build sends on testnet only; mainnet sending opens in the mainnet phase.'
+            : null}
           onClose={() => setPhase('form')}
           onConfirm={() => { setShowPin(true) }}/>
       )}

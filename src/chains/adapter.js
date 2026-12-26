@@ -27,6 +27,7 @@
 
 import { getChain, MOCK_ADDRESSES } from './registry.js'
 import { ASSETS, TRANSACTIONS } from '../data/constants.js'
+import { isValidTronAddress, isValidSolanaAddress } from '../wallet/tronSolana.js'
 
 const BECH32_CHARS = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l'
 const RE_BITCOIN_TAPROOT = new RegExp(`^bc1p[${BECH32_CHARS}]{58}$`)
@@ -53,6 +54,10 @@ export function validateAddress(chainOrId, address) {
       return RE_EVM.test(addr)
     case 'arch':
       return RE_ARCH.test(addr)
+    case 'tron':
+      return isValidTronAddress(addr)
+    case 'solana':
+      return isValidSolanaAddress(addr)
     default:
       return false
   }
@@ -68,6 +73,7 @@ export function detectAddressFamily(address) {
   const addr = address.trim()
   if (RE_EVM.test(addr)) return 'evm'
   if (RE_BITCOIN_TAPROOT.test(addr) || RE_BITCOIN_SEGWIT.test(addr)) return 'bitcoin'
+  if (isValidTronAddress(addr)) return 'tron'
   if (RE_ARCH.test(addr)) return 'arch'
   return null
 }
@@ -76,6 +82,7 @@ const FAMILY_LABEL = {
   bitcoin: 'Bitcoin',
   evm: 'EVM (0x)',
   arch: 'Arch',
+  tron: 'Tron',
 }
 
 export function familyLabel(family) {

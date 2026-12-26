@@ -20,6 +20,11 @@ import { privateKeyToAccount } from 'viem/accounts'
 import { hex } from '@scure/base'
 import { getSession } from './vault.js'
 import { getChain } from '../chains/registry.js'
+import {
+  isValidTronAddress, isValidSolanaAddress,
+  estimateTronSend, sendTron, estimateSolanaSend, sendSolana,
+  TRON_NETWORKS, SOLANA_NETWORKS,
+} from './tronSolana.js'
 
 const MEMPOOL_T4 = 'https://mempool.space/testnet4/api'
 const BTC_DUST = 330n // P2TR dust threshold in sats
@@ -60,6 +65,27 @@ export function getSendRoute(token) {
       explorerTx: (id) => `${getChain('bob-sepolia')?.explorerUrl}/tx/${id}`,
     }
   }
+  // Tron/Solana: balances read on mainnet, sends broadcast on
+  // testnet/devnet this phase. Mainnet broadcast is gated in
+  // tronSolana.js until Desmond opens the mainnet phase.
+  if (token.chain === 'tron' && (token.symbol === 'USDT' || token.symbol === 'TRX')) {
+    return {
+      kind: 'tron-testnet',
+      networkLabel: TRON_NETWORKS.testnet.label,
+      feeSymbol: 'TRX',
+      decimals: 6,
+      explorerTx: TRON_NETWORKS.testnet.explorerTx,
+    }
+  }
+  if (token.chain === 'solana' && ['USDC', 'USDT', 'SOL'].includes(token.symbol)) {
+    return {
+      kind: 'solana-devnet',
+      networkLabel: SOLANA_NETWORKS.devnet.label,
+      feeSymbol: 'SOL',
+      decimals: token.symbol === 'SOL' ? 9 : 6,
+      explorerTx: SOLANA_NETWORKS.devnet.explorerTx,
+    }
+  }
   return null
 }
 
@@ -71,6 +97,8 @@ export function validateSendAddress(route, address) {
   const a = address.trim()
   if (route.kind === 'btc-testnet') return RE_BTC_TESTNET.test(a)
   if (route.kind === 'evm-sepolia') return RE_EVM_ADDR.test(a)
+  if (route.kind === 'tron-testnet') return isValidTronAddress(a)
+  if (route.kind === 'solana-devnet') return isValidSolanaAddress(a)
   return false
 }
 
@@ -241,6 +269,14 @@ export async function estimateSend({ token, to, amountText }) {
     const { sel } = await prepareBtcSend({ to: to.trim(), amountSats: units })
     return { route, feeUnits: sel.feeSats, feeText: `${formatUnits(sel.feeSats, 8)} BTC` }
   }
+  if (route.kind === 'tron-testnet') {
+    const fee = await estimateTronSend({ symbol: token.symbol, to: to.trim(), amountUnits: units })
+    return { route, ...fee }
+  }
+  if (route.kind === 'solana-devnet') {
+    const fee = await estimateSolanaSend({ symbol: token.symbol, to: to.trim(), amountUnits: units })
+    return { route, ...fee }
+  }
   const { feeWei } = await prepareEvmSend({ to: to.trim(), valueWei: units })
   return { route, feeUnits: feeWei, feeText: `${formatUnits(feeWei, 18)} ETH` }
 }
@@ -265,6 +301,13 @@ export async function sendToken({ token, to, amountText }) {
       networkLabel: route.networkLabel,
       feeText: `${formatUnits(feeSats, 8)} BTC`,
     }
+  }
+
+  if (route.kind === 'tron-testnet') {
+    return sendTron({ symbol: token.symbol, to: dest, amountUnits: units })
+  }
+  if (route.kind === 'solana-devnet') {
+    return sendSolana({ symbol: token.symbol, to: dest, amountUnits: units })
   }
 
   const seedBytes = sessionSeed()

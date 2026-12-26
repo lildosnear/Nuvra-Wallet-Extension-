@@ -35,6 +35,19 @@ export const ASSETS = [
   { symbol: 'ARCH', name: 'Arch Network', chain: 'arch',    chainLabel: 'Arch — coming soon', icon: '⬡', color: '#EC641D', bg: 'rgba(236,100,29,0.15)', balance: '1,250 ARCH', fiat: '$1,850.00', change: '+5.1%',  up: true  },
 ]
 
+// Tron and Solana wallet tokens (2026-12-25). These are NOT
+// dashboard rows: the dashboard keeps its 6 rows and no USDT
+// (standing rule). They live in the Send token list and the
+// Receive flow, where their live mainnet balances show. Whether
+// they earn dashboard rows is Desmond's design call.
+export const TRON_SOLANA_TOKENS = [
+  { symbol: 'USDT', name: 'Tether USD', chain: 'tron',   chainLabel: 'Tron',   color: '#26a17b', img: '/home/token_usdt.png' },
+  { symbol: 'TRX',  name: 'TRON',       chain: 'tron',   chainLabel: 'Tron',   color: '#eb0029', img: '/home/token_trx.png' },
+  { symbol: 'USDC', name: 'USD Coin',   chain: 'solana', chainLabel: 'Solana', color: '#2775ca', img: '/home/token_usdc.png' },
+  { symbol: 'USDT', name: 'Tether USD', chain: 'solana', chainLabel: 'Solana', color: '#26a17b', img: '/home/token_usdt.png' },
+  { symbol: 'SOL',  name: 'Solana',     chain: 'solana', chainLabel: 'Solana', color: '#9945ff', img: '/home/token_sol.png' },
+]
+
 export const TRANSACTIONS = [
   // The Activity rows are the Figma design's own rows (frame 417-555),
   // verbatim: titles, amounts, the shared timestamp and statuses,

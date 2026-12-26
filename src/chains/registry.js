@@ -63,6 +63,46 @@ export const CHAINS = [
     nativeSymbol: 'ETH',
   },
   {
+    id: 'tron',
+    name: 'Tron',
+    shortName: 'Tron',
+    type: 'tron',
+    // Native receive since 2026-12-25; balances read on mainnet
+    // (public reads), sending broadcasts on Nile testnet this
+    // phase. Mainnet sending opens in the mainnet phase.
+    status: 'live',
+    testnet: false,
+    chainId: null,
+    rpcUrl: 'https://api.trongrid.io',
+    explorerUrl: 'https://tronscan.org/#',
+    addressFormat: 'tron',
+    addressFormatLabel: 'T… (Tron)',
+    exampleAddress: 'TUEZSdKsoDHQMeZwihtdoBiN46zxhGWYdH',
+    feeUnit: 'TRX energy/bandwidth',
+    confirmationLabel: 'Tron confirmation',
+    nativeSymbol: 'TRX',
+  },
+  {
+    id: 'solana',
+    name: 'Solana',
+    shortName: 'Solana',
+    type: 'solana',
+    // Native receive since 2026-12-25; balances read on mainnet
+    // (public reads), sending broadcasts on devnet this phase.
+    // Mainnet sending opens in the mainnet phase.
+    status: 'live',
+    testnet: false,
+    chainId: null,
+    rpcUrl: 'https://api.mainnet-beta.solana.com',
+    explorerUrl: 'https://explorer.solana.com',
+    addressFormat: 'solana',
+    addressFormatLabel: 'base58 (Solana)',
+    exampleAddress: 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk',
+    feeUnit: 'SOL',
+    confirmationLabel: 'Solana confirmation',
+    nativeSymbol: 'SOL',
+  },
+  {
     id: 'arch',
     name: 'Arch Network',
     shortName: 'Arch',

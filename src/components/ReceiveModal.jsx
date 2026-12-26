@@ -31,15 +31,40 @@ function QRCode({ size = 160, value }) {
   )
 }
 
+// Chains the wallet holds a real receive address for. Tron and
+// Solana joined 2026-12-25 so bridged funds have a visible home.
+const RECEIVE_CHAINS = [
+  { id: 'bitcoin', label: 'Bitcoin' },
+  { id: 'bob', label: 'BOB' },
+  { id: 'tron', label: 'Tron' },
+  { id: 'solana', label: 'Solana' },
+  { id: 'arch-testnet', label: 'Arch Testnet' },
+]
+const RECEIVE_GUIDANCE = {
+  tron: 'Use Tron to receive USDT or TRX to your wallet',
+  solana: 'Use Solana to receive USDC, USDT or SOL to your wallet',
+}
+
 // ── Receive Modal ─────────────────────────────────────────────────────────────
 export default function ReceiveModal({ onClose, chainId }) {
   const [copied, setCopied] = useState(false)
   const wallet = useWallet()
   // Opened from a token row, the sheet shows that token's chain;
   // opened from the Receive button it defaults to BOB in the
-  // 'All chains' aggregate view.
-  const chain = (chainId && getChain(chainId)) || wallet.chain || getChain('bob')
+  // 'All chains' aggregate view. The chips switch the address
+  // shown, inside this same sheet and design.
+  const [selectedId, setSelectedId] = useState(
+    (chainId && getChain(chainId)?.id) || wallet.chain?.id || 'bob')
+  const chain = getChain(selectedId) || getChain('bob')
   const address = wallet.addresses[chain.id] || MOCK_ADDRESSES[chain.id]
+  const live = wallet.liveBalances
+  const fmtBal = (n) => n === null || n === undefined ? '—'
+    : n.toLocaleString(undefined, { maximumFractionDigits: 6 })
+  const balanceLine = chain.id === 'tron' && live
+    ? `${fmtBal(live.tron?.usdt)} USDT · ${fmtBal(live.tron?.trx)} TRX`
+    : chain.id === 'solana' && live
+      ? `${fmtBal(live.solana?.usdc)} USDC · ${fmtBal(live.solana?.usdt)} USDT · ${fmtBal(live.solana?.sol)} SOL`
+      : null
 
   const copyAddress = async () => {
     try {
@@ -62,13 +87,26 @@ export default function ReceiveModal({ onClose, chainId }) {
         <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 2L12 12M12 2L2 12" stroke="#000" strokeWidth="2" strokeLinecap="round"/></svg>
       </div>
       <div style={{ flex:1, overflowY:'auto', scrollbarWidth:'none', display:'flex', flexDirection:'column', alignItems:'center', padding:'52px 24px 24px' }}>
-        <div style={{ fontFamily:'DM Sans,sans-serif', fontSize:18, fontWeight:700, color:'#fff', textAlign:'center', marginBottom:24 }}>Top-up Wallet</div>
+        <div style={{ fontFamily:'DM Sans,sans-serif', fontSize:18, fontWeight:700, color:'#fff', textAlign:'center', marginBottom:16 }}>Top-up Wallet</div>
+        <div style={{ display:'flex', gap:6, marginBottom:20, flexWrap:'wrap', justifyContent:'center' }}>
+          {RECEIVE_CHAINS.map((c) => (
+            <button key={c.id} onClick={() => setSelectedId(c.id)} style={{
+              border:'none', cursor:'pointer', borderRadius:8, padding:'6px 12px',
+              fontSize:12, fontWeight:600, fontFamily:'DM Sans,sans-serif',
+              background: chain.id === c.id ? '#2E2E2E' : '#1F1F1F',
+              color: chain.id === c.id ? '#fff' : '#959595',
+            }}>{c.label}</button>
+          ))}
+        </div>
         <div style={{ background:'#1A1A1A', borderRadius:32, padding:14, marginBottom:16, boxShadow:'0 12px 40px rgba(0,0,0,0.6)', border:'1px solid rgba(255,255,255,0.06)' }}>
           <QRCode size={188} value={address}/>
         </div>
         <div style={{ width:90, height:28, background:'#000', border:'1px solid rgba(255,255,255,0.12)', borderRadius:20, display:'flex', alignItems:'center', justifyContent:'center', fontSize:11, color:'#fff', fontFamily:'DM Sans,sans-serif', marginBottom:28 }}>Scan code</div>
         <div style={{ fontFamily:'DM Sans,sans-serif', fontSize:18, fontWeight:700, color:'#fff', textAlign:'center', marginBottom:6 }}>Your Wallet Address</div>
-        <div style={{ fontSize:12, color:'#959595', textAlign:'center', lineHeight:1.6, marginBottom:18, fontFamily:'DM Sans,sans-serif' }}>Use {chain.name} to receive tokens to your wallet</div>
+        <div style={{ fontSize:12, color:'#959595', textAlign:'center', lineHeight:1.6, marginBottom:balanceLine ? 6 : 18, fontFamily:'DM Sans,sans-serif' }}>{RECEIVE_GUIDANCE[chain.id] || `Use ${chain.name} to receive tokens to your wallet`}</div>
+        {balanceLine && (
+          <div style={{ fontSize:12, color:'rgba(255,255,255,0.75)', textAlign:'center', lineHeight:1.6, marginBottom:18, fontFamily:'DM Sans,sans-serif' }}>{balanceLine}</div>
+        )}
         <div style={{ width:'100%', display:'flex', alignItems:'center', gap:8, background:'#1A1A1A', border:'1px solid rgba(255,255,255,0.06)', borderRadius:30, padding:'10px 14px', marginBottom:22 }}>
           <img src="/logo_nv_orange.png" alt="" style={{ width:22, height:22, borderRadius:'50%', flexShrink:0 }}/>
           <span style={{ flex:1, fontSize:13, color:'rgba(255,255,255,0.65)', fontFamily:'monospace', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{address}</span>

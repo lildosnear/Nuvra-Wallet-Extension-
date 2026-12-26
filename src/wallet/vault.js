@@ -124,7 +124,7 @@ function tronAddress(root) {
 // Solana (SLIP-0010 ed25519, m/44'/501'/0'/0', the Phantom path):
 // hardened-only HMAC-SHA512 derivation from the BIP-39 seed, then
 // base58 of the ed25519 public key.
-function solanaAddress(seedBytes) {
+export function deriveSolanaSecretKey(seedBytes) {
   const enc32 = (n) => new Uint8Array([(n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff])
   let I = hmac(sha512, new TextEncoder().encode('ed25519 seed'), seedBytes)
   let key = I.slice(0, 32)
@@ -137,7 +137,17 @@ function solanaAddress(seedBytes) {
     key = I.slice(0, 32)
     chain = I.slice(32)
   }
-  return base58.encode(ed25519.getPublicKey(key))
+  return key
+}
+
+function solanaAddress(seedBytes) {
+  return base58.encode(ed25519.getPublicKey(deriveSolanaSecretKey(seedBytes)))
+}
+
+// Signing keys for the Tron/Solana send paths. Derived in memory
+// from the unlocked session seed only; never stored or logged.
+export function deriveTronPrivateKey(seedBytes) {
+  return HDKey.fromMasterSeed(seedBytes).derive("m/44'/195'/0'/0/0").privateKey
 }
 
 export function deriveAddresses(seedBytes) {

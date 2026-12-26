@@ -49,7 +49,7 @@ test('erc20 balanceOf: raw value scales by decimals', async () => {
   assert.equal(await fetchErc20Balance('https://rpc.example', '0xB0BD54846a92b214C04A63B26AD7Dc5e19A60808', ADDR, 18), 2500)
 })
 
-test('loadWalletBalances: testnet only — mainnet endpoints are never read', async () => {
+test('loadWalletBalances: BTC/EVM testnet only; Tron/Solana mainnet public reads', async () => {
   stubFetch([
     ['testnet4', { chain_stats: { funded_txo_sum: 265092, spent_txo_sum: 0 }, mempool_stats: { funded_txo_sum: 0, spent_txo_sum: 0 } }],
     // Trap routes: if the loader touched mainnet, these distinctive
@@ -58,13 +58,29 @@ test('loadWalletBalances: testnet only — mainnet endpoints are never read', as
     ['bob-sepolia', { jsonrpc: '2.0', id: 1, result: '0x1bc16d674ec8000' }], // 0.125 ETH
     ['rpc.gobob.xyz', { jsonrpc: '2.0', id: 1, result: '0x7ce66c50e2840000' }], // 9 ETH trap
     ['rpc.testnet.arch.network', { jsonrpc: '2.0', result: { lamports: 100000000000 } }],
+    // Tron/Solana balances ARE mainnet public reads (bridged funds
+    // land there); sending stays testnet.
+    ['api.trongrid.io/v1/accounts', { data: [{ balance: 2000000 }] }],
+    ['api.trongrid.io/wallet/triggerconstantcontract', { constant_result: [(7500000).toString(16).padStart(64, '0')] }],
+    ['api.mainnet-beta.solana.com', (options) => {
+      const body = JSON.parse(options.body)
+      if (body.method === 'getBalance') return { jsonrpc: '2.0', result: { value: 500000000 } }
+      return { jsonrpc: '2.0', result: { value: [] } }
+    }],
   ])
-  const b = await loadWalletBalances({ bitcoin: 'bc1px', btcTestnet: 'tb1px', bob: ADDR, 'arch-testnet': '6jcrBGv1Nie81u3CoH3E2qYxrw7KCuAsdsyY5oitqou7' })
+  const b = await loadWalletBalances({
+    bitcoin: 'bc1px', btcTestnet: 'tb1px', bob: ADDR,
+    'arch-testnet': '6jcrBGv1Nie81u3CoH3E2qYxrw7KCuAsdsyY5oitqou7',
+    tron: 'TUEZSdKsoDHQMeZwihtdoBiN46zxhGWYdH',
+    solana: 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk',
+  })
   assert.equal(b.btc, 0.00265092)
   assert.equal(b.btcTestnet, 0.00265092)
   assert.equal(b.eth, 0.125)
   assert.equal(b.ethBobSepolia, 0.125)
   assert.equal(b.arch, 100)
+  assert.deepEqual(b.tron, { trx: 2, usdt: 7.5 })
+  assert.deepEqual(b.solana, { sol: 0.5, usdc: 0, usdt: 0 })
 })
 
 test('fetchArchBalance: lamports convert at 1e9 per ARCH', async () => {

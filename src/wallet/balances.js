@@ -20,6 +20,7 @@
 
 import { getChain } from '../chains/registry.js'
 import { base58 } from '@scure/base'
+import { fetchTronBalances, fetchSolanaBalances } from './tronSolana.js'
 
 const MEMPOOL_MAINNET = 'https://mempool.space/api'
 const MEMPOOL_TESTNET = 'https://mempool.space/testnet4/api'
@@ -127,27 +128,34 @@ export async function fetchArchBalance(addressBase58) {
 }
 
 // ── Whole-wallet read ────────────────────────────────────────────
-// TESTNET ONLY this phase (Desmond, 2026-11-19: no mainnet now,
-// testnet first). The wallet reads Bitcoin testnet4 and BOB
-// Sepolia; no mainnet endpoint is called at all until Desmond
-// opens the mainnet phase. The mainnet helpers above stay in the
-// module for that phase, unused by this loader.
+// TESTNET ONLY for funds this phase (Desmond, 2026-11-19). The
+// wallet reads Bitcoin testnet4, BOB Sepolia and Arch testnet.
+// Tron and Solana balances are MAINNET public reads, the same
+// class Desmond opened for Arch Prime prices and Gateway quotes:
+// bridged Tron/Solana funds land on mainnet, so that is where the
+// balance must be read from. Reads only; sending stays testnet.
 // Returns plain numbers in whole units; null means that read
-// failed (or the address does not exist), never a guess.
+// failed, never a guess.
 export async function loadWalletBalances(addresses) {
   const sepolia = getChain('bob-sepolia')
   const evm = addresses?.bob
-  const [btcTestnet, ethSepolia, arch] = await Promise.all([
+  const [btcTestnet, ethSepolia, arch, tron, solana] = await Promise.all([
     fetchBtcBalance(addresses?.btcTestnet, { testnet: true }),
     fetchEvmNativeBalance(sepolia?.rpcUrl, evm),
     fetchArchBalance(addresses?.['arch-testnet']),
+    fetchTronBalances(addresses?.tron, 'mainnet'),
+    fetchSolanaBalances(addresses?.solana, 'mainnet'),
   ])
   return {
-    // Dashboard-facing keys: all are testnet figures this phase.
+    // Dashboard-facing keys: testnet figures this phase.
     btc: btcTestnet,
     eth: ethSepolia,
     arch,
     btcTestnet,
     ethBobSepolia: ethSepolia,
+    // Mainnet public reads (see above): { trx, usdt } and
+    // { sol, usdc, usdt }, each number or null.
+    tron,
+    solana,
   }
 }
