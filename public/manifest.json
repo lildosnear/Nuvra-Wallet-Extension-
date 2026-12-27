@@ -35,6 +35,7 @@
     "https://nile.trongrid.io/*",
     "https://api.mainnet-beta.solana.com/*",
     "https://api.devnet.solana.com/*",
-    "http://localhost:8787/*"
+    "http://localhost:8787/*",
+    "https://nuvra-backend-wqjq.onrender.com/*"
   ]
 }
