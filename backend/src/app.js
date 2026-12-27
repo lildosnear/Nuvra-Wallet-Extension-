@@ -75,10 +75,20 @@ export function createApp({ store, mailer, config = {} }) {
     next()
   })
 
+  // Express 4 does not catch rejected promises from async
+  // handlers; wrap every route so a store or mailer failure
+  // becomes a clean 500 instead of a hung request or a crash.
+  for (const method of ['get', 'post', 'put']) {
+    const register = app[method].bind(app)
+    app[method] = (path, ...handlers) => register(path, ...handlers.map(
+      (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next),
+    ))
+  }
+
   const fail = (res, status, code, message) => res.status(status).json({ error: { code, message } })
   const now = () => Date.now()
 
-  function createSession(userId, marks = {}) {
+  async function createSession(userId, marks = {}) {
     const accessToken = newToken()
     const refreshToken = newToken()
     const session = {
@@ -88,41 +98,54 @@ export function createApp({ store, mailer, config = {} }) {
       passkeyVerifiedAt: marks.passkey ? now() : null,
       emailVerifiedAt: marks.email ? now() : null,
     }
-    store.insert('sessions', session)
+    await store.insert('sessions', session)
     return { accessToken, refreshToken, expiresIn: ACCESS_MS / 1000 }
   }
 
-  function requireAuth(req, res, next) {
+  async function requireAuth(req, res, next) {
     const header = req.headers.authorization || ''
     const token = header.startsWith('Bearer ') ? header.slice(7) : null
     if (!token) return fail(res, 401, 'NO_SESSION', 'An authenticated session is required.')
-    const session = store.find('sessions', (s) => s.accessHash === hashToken(token))
+    const session = await store.find('sessions', (s) => s.accessHash === hashToken(token))
     if (!session || session.accessExpiresAt < now()) return fail(res, 401, 'SESSION_EXPIRED', 'The session has expired. Log in again.')
     req.session = session
-    req.user = store.find('users', (u) => u.id === session.userId)
+    req.user = await store.find('users', (u) => u.id === session.userId)
     if (!req.user) return fail(res, 401, 'NO_USER', 'The account no longer exists.')
     next()
   }
 
   async function issueCode(user, purpose) {
-    store.remove('codes', (c) => c.userId === user.id && c.purpose === purpose)
+    await store.remove('codes', (c) => c.userId === user.id && c.purpose === purpose)
     const code = newCode()
-    store.insert('codes', {
+    await store.insert('codes', {
       id: randomUUID(), userId: user.id, purpose,
       codeHash: hashCode(user.id, code), expiresAt: now() + CODE_MS, attempts: 0,
     })
     await mailer.sendVerification(user.email, code)
   }
 
-  function checkCode(user, purpose, code) {
-    const row = store.find('codes', (c) => c.userId === user.id && c.purpose === purpose)
+  // Issue a code, surfacing a mail failure as a clear 502
+  // instead of a hung request or a silent no-show in the inbox.
+  // Returns true when the code went out.
+  async function tryIssueCode(res, user, purpose) {
+    try {
+      await issueCode(user, purpose)
+      return true
+    } catch {
+      fail(res, 502, 'EMAIL_SEND_FAILED', 'We could not send the verification email. Try again in a moment.')
+      return false
+    }
+  }
+
+  async function checkCode(user, purpose, code) {
+    const row = await store.find('codes', (c) => c.userId === user.id && c.purpose === purpose)
     if (!row || row.expiresAt < now()) return 'That code has expired. Request a new one.'
     if (row.attempts >= 5) return 'Too many attempts with that code. Request a new one.'
     if (row.codeHash !== hashCode(user.id, String(code))) {
-      store.update('codes', (c) => c.id === row.id, { attempts: row.attempts + 1 })
+      await store.update('codes', (c) => c.id === row.id, { attempts: row.attempts + 1 })
       return 'That code is not correct.'
     }
-    store.remove('codes', (c) => c.id === row.id)
+    await store.remove('codes', (c) => c.id === row.id)
     return null
   }
 
@@ -134,70 +157,77 @@ export function createApp({ store, mailer, config = {} }) {
     if (!EMAIL_RE.test(String(email || ''))) return fail(res, 400, 'BAD_EMAIL', 'Enter a valid email address.')
     if (typeof password !== 'string' || password.length < 8) return fail(res, 400, 'WEAK_PASSWORD', 'The password must be at least 8 characters.')
     const clean = String(email).trim().toLowerCase()
-    if (store.find('users', (u) => u.email === clean)) return fail(res, 409, 'EMAIL_TAKEN', 'An account with this email already exists.')
+    if (await store.find('users', (u) => u.email === clean)) return fail(res, 409, 'EMAIL_TAKEN', 'An account with this email already exists.')
     const pw = await hashPassword(password)
     const user = { id: randomUUID(), email: clean, passwordHash: pw, emailVerified: false, createdAt: now(), currentChallenge: null }
-    store.insert('users', user)
-    await issueCode(user, 'verify-email')
-    store.audit('USER_REGISTERED', { userId: user.id })
+    await store.insert('users', user)
+    // The account exists even if the email fails, so resend can
+    // recover it once mail works; the client hears the truth.
+    if (!(await tryIssueCode(res, user, 'verify-email'))) return
+    await store.audit('USER_REGISTERED', { userId: user.id })
     res.status(201).json({ userId: user.id, emailVerified: false })
   })
 
   app.post('/api/v1/auth/verify-email', async (req, res) => {
     const { email, code } = req.body || {}
-    const user = store.find('users', (u) => u.email === String(email || '').trim().toLowerCase())
+    const user = await store.find('users', (u) => u.email === String(email || '').trim().toLowerCase())
     if (!user) return fail(res, 404, 'NO_USER', 'No account exists for this email.')
-    const problem = checkCode(user, 'verify-email', code)
+    const problem = await checkCode(user, 'verify-email', code)
     if (problem) return fail(res, 400, 'BAD_CODE', problem)
-    store.update('users', (u) => u.id === user.id, { emailVerified: true })
-    store.audit('EMAIL_VERIFIED', { userId: user.id })
-    const tokens = createSession(user.id, { email: true })
+    await store.update('users', (u) => u.id === user.id, { emailVerified: true })
+    await store.audit('EMAIL_VERIFIED', { userId: user.id })
+    const tokens = await createSession(user.id, { email: true })
     res.json({ userId: user.id, emailVerified: true, ...tokens })
   })
 
   app.post('/api/v1/auth/verify-email/resend', async (req, res) => {
-    const user = store.find('users', (u) => u.email === String((req.body || {}).email || '').trim().toLowerCase())
+    const user = await store.find('users', (u) => u.email === String((req.body || {}).email || '').trim().toLowerCase())
     // Always answer the same way, so the endpoint does not reveal
     // which emails have accounts. A fresh code goes out only when
     // the account exists and is still unverified.
-    if (user && !user.emailVerified) await issueCode(user, 'verify-email')
+    if (user && !user.emailVerified) {
+      // Failure stays server side here: answering differently
+      // would reveal which emails have accounts. The mailer
+      // logs the Brevo status for whoever runs the host.
+      try { await issueCode(user, 'verify-email') } catch { /* logged by mailer */ }
+    }
     res.json({ sent: true })
   })
 
   app.post('/api/v1/auth/login', async (req, res) => {
     const { email, password } = req.body || {}
-    const user = store.find('users', (u) => u.email === String(email || '').trim().toLowerCase())
+    const user = await store.find('users', (u) => u.email === String(email || '').trim().toLowerCase())
     if (!user || !(await verifyPassword(password || '', user.passwordHash))) {
       return fail(res, 401, 'BAD_CREDENTIALS', 'That email and password do not match.')
     }
     if (!user.emailVerified) return fail(res, 403, 'EMAIL_UNVERIFIED', 'Verify the email address before logging in.')
-    store.audit('USER_AUTHENTICATED', { userId: user.id })
-    res.json({ userId: user.id, ...createSession(user.id) })
+    await store.audit('USER_AUTHENTICATED', { userId: user.id })
+    res.json({ userId: user.id, ...await createSession(user.id) })
   })
 
-  app.post('/api/v1/auth/refresh', (req, res) => {
+  app.post('/api/v1/auth/refresh', async (req, res) => {
     const { refreshToken } = req.body || {}
-    const session = refreshToken && store.find('sessions', (s) => s.refreshHash === hashToken(refreshToken))
+    const session = refreshToken && await store.find('sessions', (s) => s.refreshHash === hashToken(refreshToken))
     if (!session || session.refreshExpiresAt < now()) return fail(res, 401, 'SESSION_EXPIRED', 'The session has expired. Log in again.')
-    store.remove('sessions', (s) => s.id === session.id)
-    res.json(createSession(session.userId))
+    await store.remove('sessions', (s) => s.id === session.id)
+    res.json(await createSession(session.userId))
   })
 
-  app.post('/api/v1/auth/logout', requireAuth, (req, res) => {
-    store.remove('sessions', (s) => s.id === req.session.id)
+  app.post('/api/v1/auth/logout', requireAuth, async (req, res) => {
+    await store.remove('sessions', (s) => s.id === req.session.id)
     res.json({ ok: true })
   })
 
   // Fresh email proof inside a session (used by the share gate).
   app.post('/api/v1/auth/email-code', requireAuth, async (req, res) => {
-    await issueCode(req.user, 'gate')
+    if (!(await tryIssueCode(res, req.user, 'gate'))) return
     res.json({ sent: true })
   })
 
-  app.post('/api/v1/auth/email-code/verify', requireAuth, (req, res) => {
-    const problem = checkCode(req.user, 'gate', (req.body || {}).code)
+  app.post('/api/v1/auth/email-code/verify', requireAuth, async (req, res) => {
+    const problem = await checkCode(req.user, 'gate', (req.body || {}).code)
     if (problem) return fail(res, 400, 'BAD_CODE', problem)
-    store.update('sessions', (s) => s.id === req.session.id, { emailVerifiedAt: now() })
+    await store.update('sessions', (s) => s.id === req.session.id, { emailVerifiedAt: now() })
     res.json({ verified: true })
   })
 
@@ -205,7 +235,7 @@ export function createApp({ store, mailer, config = {} }) {
   app.post('/api/v1/auth/passkey/register/options', requireAuth, async (req, res) => {
     const rpId = pickRpId(req)
     if (!rpId) return fail(res, 400, 'RP_NOT_ALLOWED', 'This app origin is not allowed to register passkeys.')
-    const existing = store.filter('passkeys', (p) => p.userId === req.user.id)
+    const existing = await store.filter('passkeys', (p) => p.userId === req.user.id)
     const options = await generateRegistrationOptions({
       rpName: cfg.rpName, rpID: rpId,
       userID: new TextEncoder().encode(req.user.id),
@@ -214,7 +244,7 @@ export function createApp({ store, mailer, config = {} }) {
       excludeCredentials: existing.map((p) => ({ id: p.credentialId })),
       authenticatorSelection: { residentKey: 'preferred', userVerification: 'preferred' },
     })
-    store.update('users', (u) => u.id === req.user.id, { currentChallenge: options.challenge, currentRpId: rpId })
+    await store.update('users', (u) => u.id === req.user.id, { currentChallenge: options.challenge, currentRpId: rpId })
     res.json(options)
   })
 
@@ -232,22 +262,22 @@ export function createApp({ store, mailer, config = {} }) {
     }
     if (!verification.verified) return fail(res, 400, 'PASSKEY_INVALID', 'The passkey could not be verified.')
     const cred = verification.registrationInfo.credential
-    store.insert('passkeys', {
+    await store.insert('passkeys', {
       id: randomUUID(), userId: req.user.id, credentialId: cred.id,
       publicKey: Buffer.from(cred.publicKey).toString('base64'),
       counter: cred.counter, createdAt: now(),
     })
-    store.update('users', (u) => u.id === req.user.id, { currentChallenge: null })
-    store.update('sessions', (s) => s.id === req.session.id, { passkeyVerifiedAt: now() })
-    store.audit('PASSKEY_REGISTERED', { userId: req.user.id })
+    await store.update('users', (u) => u.id === req.user.id, { currentChallenge: null })
+    await store.update('sessions', (s) => s.id === req.session.id, { passkeyVerifiedAt: now() })
+    await store.audit('PASSKEY_REGISTERED', { userId: req.user.id })
     res.json({ verified: true })
   })
 
   const loginChallenges = new Map()
   app.post('/api/v1/auth/passkey/login/options', async (req, res) => {
-    const user = store.find('users', (u) => u.email === String((req.body || {}).email || '').trim().toLowerCase())
+    const user = await store.find('users', (u) => u.email === String((req.body || {}).email || '').trim().toLowerCase())
     if (!user) return fail(res, 404, 'NO_USER', 'No account exists for this email.')
-    const creds = store.filter('passkeys', (p) => p.userId === user.id)
+    const creds = await store.filter('passkeys', (p) => p.userId === user.id)
     if (!creds.length) return fail(res, 400, 'NO_PASSKEY', 'This account has no passkey. Log in with the password.')
     const rpId = pickRpId(req)
     if (!rpId) return fail(res, 400, 'RP_NOT_ALLOWED', 'This app origin is not allowed to use passkeys.')
@@ -262,7 +292,7 @@ export function createApp({ store, mailer, config = {} }) {
   })
 
   async function verifyAssertion(user, response, challenge, rpId) {
-    const cred = store.find('passkeys', (p) => p.userId === user.id && p.credentialId === response.id)
+    const cred = await store.find('passkeys', (p) => p.userId === user.id && p.credentialId === response.id)
     if (!cred) throw new Error('This passkey is not registered on this account.')
     const verification = await verifyAuthenticationResponse({
       response, expectedChallenge: challenge,
@@ -274,7 +304,7 @@ export function createApp({ store, mailer, config = {} }) {
       },
     })
     if (!verification.verified) throw new Error('The passkey could not be verified.')
-    store.update('passkeys', (p) => p.id === cred.id, { counter: verification.authenticationInfo.newCounter })
+    await store.update('passkeys', (p) => p.id === cred.id, { counter: verification.authenticationInfo.newCounter })
     return true
   }
 
@@ -283,19 +313,19 @@ export function createApp({ store, mailer, config = {} }) {
     const pending = loginChallenges.get(challengeId)
     if (!pending || pending.expiresAt < now()) return fail(res, 400, 'CHALLENGE_EXPIRED', 'That passkey request has expired. Try again.')
     loginChallenges.delete(challengeId)
-    const user = store.find('users', (u) => u.id === pending.userId)
+    const user = await store.find('users', (u) => u.id === pending.userId)
     try {
       await verifyAssertion(user, response, pending.challenge, pending.rpId)
     } catch (e) {
       return fail(res, 400, 'PASSKEY_INVALID', e.message)
     }
-    store.audit('USER_AUTHENTICATED', { userId: user.id, via: 'passkey' })
-    res.json({ userId: user.id, ...createSession(user.id, { passkey: true }) })
+    await store.audit('USER_AUTHENTICATED', { userId: user.id, via: 'passkey' })
+    res.json({ userId: user.id, ...await createSession(user.id, { passkey: true }) })
   })
 
   // Step up passkey proof inside an existing session (share gate).
   app.post('/api/v1/auth/passkey/verify/options', requireAuth, async (req, res) => {
-    const creds = store.filter('passkeys', (p) => p.userId === req.user.id)
+    const creds = await store.filter('passkeys', (p) => p.userId === req.user.id)
     if (!creds.length) return fail(res, 400, 'NO_PASSKEY', 'This account has no passkey.')
     const rpId = pickRpId(req)
     if (!rpId) return fail(res, 400, 'RP_NOT_ALLOWED', 'This app origin is not allowed to use passkeys.')
@@ -304,7 +334,7 @@ export function createApp({ store, mailer, config = {} }) {
       allowCredentials: creds.map((p) => ({ id: p.credentialId })),
       userVerification: 'preferred',
     })
-    store.update('sessions', (s) => s.id === req.session.id, { pendingChallenge: options.challenge, pendingRpId: rpId })
+    await store.update('sessions', (s) => s.id === req.session.id, { pendingChallenge: options.challenge, pendingRpId: rpId })
     res.json(options)
   })
 
@@ -314,56 +344,56 @@ export function createApp({ store, mailer, config = {} }) {
     } catch (e) {
       return fail(res, 400, 'PASSKEY_INVALID', e.message)
     }
-    store.update('sessions', (s) => s.id === req.session.id, { passkeyVerifiedAt: now(), pendingChallenge: null })
+    await store.update('sessions', (s) => s.id === req.session.id, { passkeyVerifiedAt: now(), pendingChallenge: null })
     res.json({ verified: true })
   })
 
   // ── Wallets and shares ────────────────────────────────────────
-  app.post('/api/v1/wallets', requireAuth, (req, res) => {
+  app.post('/api/v1/wallets', requireAuth, async (req, res) => {
     const { accountShare, nuvraShare, addresses } = req.body || {}
     if (typeof accountShare !== 'string' || !accountShare) return fail(res, 400, 'BAD_SHARE', 'The encrypted account share is required.')
     if (typeof nuvraShare !== 'string' || !nuvraShare) return fail(res, 400, 'BAD_SHARE', 'The Nuvra share is required.')
     if (!addresses || typeof addresses !== 'object') return fail(res, 400, 'BAD_ADDRESSES', 'The wallet addresses are required.')
-    if (store.find('wallets', (w) => w.userId === req.user.id)) return fail(res, 409, 'WALLET_EXISTS', 'This account already has a wallet.')
+    if (await store.find('wallets', (w) => w.userId === req.user.id)) return fail(res, 409, 'WALLET_EXISTS', 'This account already has a wallet.')
     const wallet = {
       id: randomUUID(), userId: req.user.id, accountShare, nuvraShare,
       addresses, shareVersion: 1, createdAt: now(),
     }
-    store.insert('wallets', wallet)
-    store.audit('WALLET_CREATED', { userId: req.user.id, walletId: wallet.id })
+    await store.insert('wallets', wallet)
+    await store.audit('WALLET_CREATED', { userId: req.user.id, walletId: wallet.id })
     res.status(201).json({ walletId: wallet.id, addresses: wallet.addresses, shareVersion: 1 })
   })
 
-  app.get('/api/v1/wallets/mine', requireAuth, (req, res) => {
-    const wallet = store.find('wallets', (w) => w.userId === req.user.id)
+  app.get('/api/v1/wallets/mine', requireAuth, async (req, res) => {
+    const wallet = await store.find('wallets', (w) => w.userId === req.user.id)
     if (!wallet) return fail(res, 404, 'NO_WALLET', 'This account has no wallet yet.')
     res.json({ walletId: wallet.id, addresses: wallet.addresses, shareVersion: wallet.shareVersion, createdAt: wallet.createdAt })
   })
 
-  app.post('/api/v1/wallets/shares/account', requireAuth, (req, res) => {
-    const wallet = store.find('wallets', (w) => w.userId === req.user.id)
+  app.post('/api/v1/wallets/shares/account', requireAuth, async (req, res) => {
+    const wallet = await store.find('wallets', (w) => w.userId === req.user.id)
     if (!wallet) return fail(res, 404, 'NO_WALLET', 'This account has no wallet yet.')
-    store.audit('SHARE_A_RELEASED', { userId: req.user.id, walletId: wallet.id })
+    await store.audit('SHARE_A_RELEASED', { userId: req.user.id, walletId: wallet.id })
     res.json({ accountShare: wallet.accountShare, shareVersion: wallet.shareVersion })
   })
 
-  app.post('/api/v1/wallets/shares/nuvra/release', requireAuth, (req, res) => {
-    const wallet = store.find('wallets', (w) => w.userId === req.user.id)
+  app.post('/api/v1/wallets/shares/nuvra/release', requireAuth, async (req, res) => {
+    const wallet = await store.find('wallets', (w) => w.userId === req.user.id)
     if (!wallet) return fail(res, 404, 'NO_WALLET', 'This account has no wallet yet.')
     const missing = []
     if (!req.session.passkeyVerifiedAt || req.session.passkeyVerifiedAt < now() - PASSKEY_FRESH_MS) missing.push('passkey')
     if (!req.session.emailVerifiedAt || req.session.emailVerifiedAt < now() - EMAIL_FRESH_MS) missing.push('email')
     if (missing.length) {
-      store.audit('SHARE_B_RELEASE_DENIED', { userId: req.user.id, walletId: wallet.id, missing })
+      await store.audit('SHARE_B_RELEASE_DENIED', { userId: req.user.id, walletId: wallet.id, missing })
       return fail(res, 403, 'GATE_INCOMPLETE', `The Nuvra share needs a fresh ${missing.join(' and ')} verification before it can be released.`)
     }
-    store.audit('SHARE_B_RELEASED', { userId: req.user.id, walletId: wallet.id })
+    await store.audit('SHARE_B_RELEASED', { userId: req.user.id, walletId: wallet.id })
     res.json({ nuvraShare: wallet.nuvraShare, shareVersion: wallet.shareVersion })
   })
 
-  app.put('/api/v1/wallets/shares', requireAuth, (req, res) => {
+  app.put('/api/v1/wallets/shares', requireAuth, async (req, res) => {
     const { accountShare, nuvraShare } = req.body || {}
-    const wallet = store.find('wallets', (w) => w.userId === req.user.id)
+    const wallet = await store.find('wallets', (w) => w.userId === req.user.id)
     if (!wallet) return fail(res, 404, 'NO_WALLET', 'This account has no wallet yet.')
     if (!req.session.passkeyVerifiedAt || req.session.passkeyVerifiedAt < now() - PASSKEY_FRESH_MS) {
       return fail(res, 403, 'GATE_INCOMPLETE', 'Rotating shares needs a fresh passkey verification.')
@@ -372,11 +402,15 @@ export function createApp({ store, mailer, config = {} }) {
       return fail(res, 400, 'BAD_SHARE', 'Both replacement shares are required.')
     }
     const version = wallet.shareVersion + 1
-    store.update('wallets', (w) => w.id === wallet.id, { accountShare, nuvraShare, shareVersion: version })
-    store.audit('SHARES_ROTATED', { userId: req.user.id, walletId: wallet.id, shareVersion: version })
+    await store.update('wallets', (w) => w.id === wallet.id, { accountShare, nuvraShare, shareVersion: version })
+    await store.audit('SHARES_ROTATED', { userId: req.user.id, walletId: wallet.id, shareVersion: version })
     res.json({ shareVersion: version })
   })
 
+  app.use((err, req, res, next) => {
+    console.error(`[backend] ${req.method} ${req.path} failed: ${err && err.message}`)
+    if (!res.headersSent) fail(res, 500, 'SERVER_ERROR', 'Something went wrong on the server. Try again in a moment.')
+  })
   app.use((req, res) => fail(res, 404, 'NOT_FOUND', 'No such endpoint.'))
   return app
 }

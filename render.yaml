@@ -1,0 +1,31 @@
+# Render blueprint for the Nuvra backend (tester round).
+# Free web service: sleeps after about 15 minutes idle and
+# takes about a minute to wake. Data lives in Neon Postgres,
+# so sleep and restarts lose nothing. Secrets are set in the
+# Render dashboard (sync: false), never in this file.
+services:
+  - type: web
+    name: nuvra-backend
+    runtime: node
+    plan: free
+    rootDir: backend
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      # Neon connection string, pasted in the dashboard only.
+      - key: DATABASE_URL
+        sync: false
+      # Brevo transactional email (already connected and proven).
+      - key: BREVO_API_KEY
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      - key: MAIL_FROM_NAME
+        value: Nuvra
+      # Tester round only: accept any unpacked extension id
+      # until both testers' ids are known, then pin them in
+      # NUVRA_RP_IDS and remove this.
+      - key: NUVRA_DEV_ANY_EXTENSION
+        value: "1"
+      # PORT is injected by Render; the backend binds it.

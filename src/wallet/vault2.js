@@ -24,7 +24,11 @@ import {
 } from './vault.js'
 
 const V2_KEY = 'nuvra:vault:v2'
-export const DEFAULT_API_URL = 'http://localhost:8787'
+// Build time override for tester and staging builds:
+// VITE_NUVRA_API_URL=https://api.example.com npm run build
+// Falls back to the local dev backend. The nuvra:apiUrl storage
+// key still wins at runtime (see account.js getApi).
+export const DEFAULT_API_URL = import.meta.env?.VITE_NUVRA_API_URL || 'http://localhost:8787'
 
 // ── Backend client ────────────────────────────────────────────────
 export function createApi(baseUrl = DEFAULT_API_URL) {
