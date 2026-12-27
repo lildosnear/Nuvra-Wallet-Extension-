@@ -149,3 +149,35 @@ test('the audit log recorded the lifecycle, including the denial', () => {
     assert.ok(events.includes(expected), `missing audit event ${expected}`)
   }
 })
+
+test('display name starts unset, requires auth, validates, and rides session payloads', async () => {
+  const login = await call('/api/v1/auth/login', { body: { email: EMAIL, password: PASSWORD } })
+  assert.equal(login.status, 200)
+  assert.equal(login.data.displayName, null)
+  const token = login.data.accessToken
+
+  const noAuth = await call('/api/v1/account/display-name', { method: 'PUT', body: { displayName: 'Desmond' } })
+  assert.equal(noAuth.status, 401)
+  const noAuthProfile = await call('/api/v1/account/profile', { method: 'GET' })
+  assert.equal(noAuthProfile.status, 401)
+
+  for (const bad of ['', '   ', 'x'.repeat(41), 42, null, '<script>']) {
+    const res = await call('/api/v1/account/display-name', { method: 'PUT', token, body: { displayName: bad } })
+    assert.equal(res.status, 400, `expected 400 for ${JSON.stringify(bad)}`)
+    assert.equal(res.data.error.code, 'BAD_NAME')
+  }
+
+  const set = await call('/api/v1/account/display-name', { method: 'PUT', token, body: { displayName: '  Desmond   Uzor ' } })
+  assert.equal(set.status, 200)
+  assert.equal(set.data.displayName, 'Desmond Uzor')
+
+  const profile = await call('/api/v1/account/profile', { method: 'GET', token })
+  assert.equal(profile.status, 200)
+  assert.equal(profile.data.displayName, 'Desmond Uzor')
+  assert.equal(profile.data.email, EMAIL)
+
+  const relogin = await call('/api/v1/auth/login', { body: { email: EMAIL, password: PASSWORD } })
+  assert.equal(relogin.data.displayName, 'Desmond Uzor')
+  const refreshed = await call('/api/v1/auth/refresh', { body: { refreshToken: relogin.data.refreshToken } })
+  assert.equal(refreshed.data.displayName, 'Desmond Uzor')
+})

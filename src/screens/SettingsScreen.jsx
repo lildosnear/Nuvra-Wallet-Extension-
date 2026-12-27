@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react'
-import { hasSplitWallet, revealMnemonic } from '../wallet/vault2.js'
+import { hasSplitWallet, revealMnemonic, splitWalletEmail } from '../wallet/vault2.js'
+import { loadAccount, syncProfile, updateDisplayName } from '../wallet/account.js'
+import { greetingName } from '../wallet/displayName.js'
 
 // Icon component — renders the row's icon in the Figma's style:
 // white stroke glyphs centred in the disc. Manage Account, Preferences
@@ -82,8 +84,43 @@ export default function SettingsScreen({ onClose, onLogout }) {
   const [phrase, setPhrase] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [account, setAccount] = useState(null)
+  const [nameInput, setNameInput] = useState('')
+  const [nameError, setNameError] = useState('')
+  const [nameBusy, setNameBusy] = useState(false)
 
   useEffect(() => { hasSplitWallet().then(setSplit) }, [])
+  useEffect(() => {
+    let live = true
+    ;(async () => {
+      const saved = await loadAccount()
+      const email = (saved && saved.email) || await splitWalletEmail()
+      if (live) setAccount({ ...(saved || {}), email })
+      try {
+        const fresh = await syncProfile()
+        if (live) setAccount(fresh)
+      } catch { /* offline or waking host: local fallback still greets correctly */ }
+    })()
+    return () => { live = false }
+  }, [])
+
+  const openNameEdit = () => {
+    setNameInput(account && account.displayName ? account.displayName : '')
+    setNameError('')
+    setView('name')
+  }
+  const saveName = async () => {
+    const trimmed = nameInput.trim()
+    if (!trimmed || nameBusy) return
+    setNameBusy(true); setNameError('')
+    try {
+      setAccount(await updateDisplayName(trimmed))
+      setView('menu')
+    } catch (e) {
+      setNameError(e.message || 'Your name could not be saved. Check your connection and try again.')
+    }
+    setNameBusy(false)
+  }
 
   const handleItem = (id) => {
     if (id === 'logout') {
@@ -151,7 +188,7 @@ export default function SettingsScreen({ onClose, onLogout }) {
             padding: '20px 20px 0',
           }}>
             <div style={{ fontFamily: 'DM Sans, sans-serif', fontSize: 20, fontWeight: 700, color: '#fff' }}>
-              {view === 'recovery' ? 'Recovery Phrase' : 'Settings'}
+              {view === 'recovery' ? 'Recovery Phrase' : view === 'name' ? 'Your name' : 'Settings'}
             </div>
             {/* White circle X close */}
             <div onClick={onClose} style={{
@@ -181,7 +218,7 @@ export default function SettingsScreen({ onClose, onLogout }) {
                 <img src="/home/avatar.png" alt="Profile" style={{ width: '100%', height: '100%', objectFit: 'cover' }}/>
               </div>
               {/* Edit badge — small dark circle with pencil */}
-              <div style={{
+              <div onClick={openNameEdit} title="Edit your name" style={{
                 position: 'absolute', bottom: 4, right: 4,
                 width: 28, height: 28, borderRadius: '50%',
                 background: '#1F1F1F',
@@ -194,8 +231,8 @@ export default function SettingsScreen({ onClose, onLogout }) {
                 </svg>
               </div>
             </div>
-            <div style={{ fontFamily: 'DM Sans, sans-serif', fontSize: 18, fontWeight: 700, color: '#fff', textAlign: 'center' }}>
-              Hi, Danii 👋
+            <div onClick={openNameEdit} title="Edit your name" style={{ fontFamily: 'DM Sans, sans-serif', fontSize: 18, fontWeight: 700, color: '#fff', textAlign: 'center', cursor: 'pointer' }}>
+              Hi, {greetingName(account)} 👋
             </div>
           </div>
 
@@ -251,6 +288,58 @@ export default function SettingsScreen({ onClose, onLogout }) {
             ))}
           </div>
           </>)}
+
+          {view === 'name' && (
+            <div style={{ padding: '22px 20px 0' }}>
+              <div style={{ fontFamily: 'DM Sans, sans-serif', fontSize: 13, lineHeight: 1.6,
+                color: 'rgba(255,255,255,0.55)', marginBottom: 18 }}>
+                This is the name Nuvra greets you with. It stays on your account, so it
+                follows you to a new device.
+              </div>
+              <label style={{ fontSize: 12, fontWeight: 500, color: 'rgba(255,255,255,0.55)',
+                marginBottom: 6, display: 'block', fontFamily: 'DM Sans, sans-serif' }}>
+                Display name
+              </label>
+              <input
+                style={{
+                  width: '100%', height: 48, boxSizing: 'border-box',
+                  background: 'rgba(255,255,255,0.06)',
+                  border: '1px solid rgba(255,255,255,0.09)',
+                  borderRadius: 14, color: '#fff', outline: 'none',
+                  fontFamily: 'DM Sans, sans-serif', fontSize: 13, padding: '0 14px',
+                }}
+                type="text"
+                maxLength={40}
+                placeholder="Your name"
+                value={nameInput}
+                onChange={(e) => setNameInput(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') saveName() }}
+              />
+              {nameError && (
+                <div style={{ marginTop: 14, fontSize: 12.5, lineHeight: 1.5, color: '#FF8A5C',
+                  fontFamily: 'DM Sans, sans-serif' }}>{nameError}</div>
+              )}
+              <button
+                onClick={saveName}
+                disabled={!nameInput.trim() || nameBusy}
+                style={{
+                  width: '100%', height: 54, borderRadius: 30, marginTop: 18,
+                  background: nameInput.trim() ? 'linear-gradient(135deg,#F0834A,#EC641D)' : '#5E280C',
+                  border: 'none', color: nameInput.trim() ? '#fff' : 'rgba(0,0,0,0.55)',
+                  fontFamily: 'DM Sans, sans-serif', fontSize: 15, fontWeight: 700,
+                  cursor: nameInput.trim() ? 'pointer' : 'default',
+                  boxShadow: nameInput.trim() ? '0 8px 24px rgba(236,100,29,0.35)' : 'none',
+                }}
+              >
+                {nameBusy ? 'Saving…' : 'Save name'}
+              </button>
+              <div onClick={() => setView('menu')}
+                style={{ textAlign: 'center', fontSize: 13, color: 'rgba(255,255,255,0.6)',
+                  fontFamily: 'DM Sans, sans-serif', cursor: 'pointer', marginTop: 16 }}>
+                Back to Settings
+              </div>
+            </div>
+          )}
 
           {view === 'recovery' && (
             <div style={{ padding: '22px 20px 0' }}>

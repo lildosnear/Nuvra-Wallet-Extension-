@@ -159,7 +159,7 @@ export function createApp({ store, mailer, config = {} }) {
     const clean = String(email).trim().toLowerCase()
     if (await store.find('users', (u) => u.email === clean)) return fail(res, 409, 'EMAIL_TAKEN', 'An account with this email already exists.')
     const pw = await hashPassword(password)
-    const user = { id: randomUUID(), email: clean, passwordHash: pw, emailVerified: false, createdAt: now(), currentChallenge: null }
+    const user = { id: randomUUID(), email: clean, passwordHash: pw, emailVerified: false, displayName: null, createdAt: now(), currentChallenge: null }
     await store.insert('users', user)
     // The account exists even if the email fails, so resend can
     // recover it once mail works; the client hears the truth.
@@ -177,7 +177,7 @@ export function createApp({ store, mailer, config = {} }) {
     await store.update('users', (u) => u.id === user.id, { emailVerified: true })
     await store.audit('EMAIL_VERIFIED', { userId: user.id })
     const tokens = await createSession(user.id, { email: true })
-    res.json({ userId: user.id, emailVerified: true, ...tokens })
+    res.json({ userId: user.id, email: user.email, displayName: user.displayName || null, emailVerified: true, ...tokens })
   })
 
   app.post('/api/v1/auth/verify-email/resend', async (req, res) => {
@@ -202,7 +202,7 @@ export function createApp({ store, mailer, config = {} }) {
     }
     if (!user.emailVerified) return fail(res, 403, 'EMAIL_UNVERIFIED', 'Verify the email address before logging in.')
     await store.audit('USER_AUTHENTICATED', { userId: user.id })
-    res.json({ userId: user.id, ...await createSession(user.id) })
+    res.json({ userId: user.id, email: user.email, displayName: user.displayName || null, ...await createSession(user.id) })
   })
 
   app.post('/api/v1/auth/refresh', async (req, res) => {
@@ -210,7 +210,8 @@ export function createApp({ store, mailer, config = {} }) {
     const session = refreshToken && await store.find('sessions', (s) => s.refreshHash === hashToken(refreshToken))
     if (!session || session.refreshExpiresAt < now()) return fail(res, 401, 'SESSION_EXPIRED', 'The session has expired. Log in again.')
     await store.remove('sessions', (s) => s.id === session.id)
-    res.json(await createSession(session.userId))
+    const user = await store.find('users', (u) => u.id === session.userId)
+    res.json({ userId: session.userId, email: user ? user.email : null, displayName: user ? (user.displayName || null) : null, ...await createSession(session.userId) })
   })
 
   app.post('/api/v1/auth/logout', requireAuth, async (req, res) => {
@@ -229,6 +230,23 @@ export function createApp({ store, mailer, config = {} }) {
     if (problem) return fail(res, 400, 'BAD_CODE', problem)
     await store.update('sessions', (s) => s.id === req.session.id, { emailVerifiedAt: now() })
     res.json({ verified: true })
+  })
+
+  // ── Profile ───────────────────────────────────────────────────
+  app.get('/api/v1/account/profile', requireAuth, async (req, res) => {
+    res.json({ userId: req.user.id, email: req.user.email, displayName: req.user.displayName || null })
+  })
+
+  app.put('/api/v1/account/display-name', requireAuth, async (req, res) => {
+    const raw = (req.body || {}).displayName
+    if (typeof raw !== 'string') return fail(res, 400, 'BAD_NAME', 'Enter a name between 1 and 40 characters.')
+    const displayName = raw.trim().replace(/\s+/g, ' ')
+    if (displayName.length < 1 || displayName.length > 40 || /[<>{}\u0000-\u001f\u007f]/.test(displayName)) {
+      return fail(res, 400, 'BAD_NAME', 'Enter a name between 1 and 40 characters.')
+    }
+    await store.update('users', (u) => u.id === req.user.id, { displayName })
+    await store.audit('DISPLAY_NAME_SET', { userId: req.user.id })
+    res.json({ userId: req.user.id, email: req.user.email, displayName })
   })
 
   // ── Passkeys ──────────────────────────────────────────────────
@@ -320,7 +338,7 @@ export function createApp({ store, mailer, config = {} }) {
       return fail(res, 400, 'PASSKEY_INVALID', e.message)
     }
     await store.audit('USER_AUTHENTICATED', { userId: user.id, via: 'passkey' })
-    res.json({ userId: user.id, ...await createSession(user.id, { passkey: true }) })
+    res.json({ userId: user.id, email: user.email, displayName: user.displayName || null, ...await createSession(user.id, { passkey: true }) })
   })
 
   // Step up passkey proof inside an existing session (share gate).

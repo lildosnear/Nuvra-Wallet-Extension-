@@ -149,7 +149,7 @@ export default function App() {
                   const api = await getApi()
                   const tokens = await api.verifyEmail(c.email, code)
                   pendingTokens.current = tokens
-                  await saveAccount({ email: c.email, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken })
+                  await saveAccount({ email: c.email, displayName: tokens.displayName || null, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken })
                   return { ok: true }
                 } catch (e) {
                   return { ok: false, error: e.message }
@@ -178,7 +178,7 @@ export default function App() {
                   const tokens = await api.login(email, pw)
                   pendingCreds.current = { email, pw }
                   pendingTokens.current = tokens
-                  await saveAccount({ email, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken })
+                  await saveAccount({ email, displayName: tokens.displayName || null, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken })
                   const localEmail = await splitWalletEmail()
                   if (localEmail && localEmail.toLowerCase() === email.trim().toLowerCase()) {
                     vaultKind.current = 'split'
