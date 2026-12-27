@@ -10,6 +10,7 @@ import {
   signTronTransaction, assertSendNetworkAllowed,
   estimateTronSend, estimateSolanaSend, sendTron, sendSolana,
   SOLANA_PROGRAMS, ATA_RENT_LAMPORTS, SOLANA_FEE_LAMPORTS,
+  TRON_NETWORKS,
 } from '../src/wallet/tronSolana.js'
 import { getSendRoute, validateSendAddress } from '../src/wallet/send.js'
 import { validateAddress, detectAddressFamily } from '../src/chains/adapter.js'
@@ -42,6 +43,13 @@ function stubFetch(routes) {
 
 before(async () => {
   await importVault({ email: 'tron-sol@example.com', password: 'correct horse 9', pin: '1234', mnemonic: MNEMONIC, kdf: FAST })
+})
+
+test('network config: Nile USDT is the official faucet contract', () => {
+  // The Nile faucet (nileex.io) pays test USDT from this contract;
+  // pointing at any other Nile USDT namesake hides faucet funds.
+  assert.equal(TRON_NETWORKS.testnet.usdt, 'TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf')
+  assert.equal(TRON_NETWORKS.mainnet.usdt, 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t')
 })
 
 test('address validation: Tron base58check and Solana 32-byte base58', () => {

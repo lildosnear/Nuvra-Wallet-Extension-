@@ -32,8 +32,11 @@ export const TRON_NETWORKS = {
   testnet: {
     api: 'https://nile.trongrid.io',
     label: 'Tron Nile Testnet',
-    // Nile USDT (the testnet Tether contract on Nile).
-    usdt: 'TXLAQ63Xg1NAzckPwKHvzw7CSEmLMEqcdj',
+    // Nile USDT: the contract the official Nile faucet pays out
+    // (nileex.io/join/getJoinPage names it on the USDT form).
+    // TXLAQ63Xg1NAzckPwKHvzw7CSEmLMEqcdj is a different Nile token
+    // also named USDT; faucet funds would never show against it.
+    usdt: 'TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf',
     explorerTx: (id) => `https://nile.tronscan.org/#/transaction/${id}`,
   },
 }
