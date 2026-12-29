@@ -31,6 +31,16 @@ width: 375px;
   justify-content: center;
 }
 
+/* ── Hosted web build (phone link, no zip) ──
+   The fixed 375x600 above is the extension popup size. On the
+   web the app fills the phone screen instead; at desktop
+   widths the centered card below still applies. */
+html.nuvra-web body {
+  width: 100%;
+  height: 100dvh;
+  min-height: 100dvh;
+}
+
 /* ── App shell ── */
 /* Mobile: full screen. Desktop: centered card */
 .app-shell {

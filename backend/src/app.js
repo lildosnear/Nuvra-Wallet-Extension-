@@ -31,6 +31,10 @@ export function createApp({ store, mailer, config = {} }) {
     // only honours ids on this list.
     rpIDs: config.rpIDs || [config.rpID || 'localhost'],
     rpName: config.rpName || 'Nuvra Wallet',
+    // Web origins allowed to call this API and to complete
+    // passkey ceremonies: the hosted web build's origin, set
+    // through NUVRA_ORIGINS. Default is local development only;
+    // no website is allowed until it is named here.
     origins: config.origins || ['http://localhost:8787'],
     // Local development only: accept any unpacked extension id so
     // a tester does not have to configure their id by hand. Never
@@ -39,6 +43,10 @@ export function createApp({ store, mailer, config = {} }) {
   }
 
   const EXT_ID_RE = /^[a-p]{32}$/
+  // The hosted web build names its hostname as RP id; that
+  // hostname must be listed in NUVRA_RP_IDS. The dev flag
+  // below only ever accepts extension ids, never hostnames,
+  // so web passkeys stay pinned to the one tester domain.
   function pickRpId(req) {
     const asked = (req.body || {}).rpId
     if (!asked) return cfg.rpIDs[0]
@@ -67,10 +75,27 @@ export function createApp({ store, mailer, config = {} }) {
   }
   const app = express()
   app.use(express.json({ limit: '256kb' }))
-  app.use((req, res, next) => { // dev CORS: extension and local web clients
-    res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*')
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS')
+  // CORS allowlist. A web origin is reflected only when it is
+  // named in cfg.origins (NUVRA_ORIGINS), so a random website
+  // cannot drive this API from a visitor's browser. Extension
+  // origins are always reflected: an extension page is not a
+  // website, unpacked tester installs each have their own id,
+  // and every call still needs a bearer session token (there
+  // are no cookies to ride). Requests with no Origin header
+  // (curl, health checks) pass through untouched.
+  function corsAllowed(origin) {
+    if (!origin) return false
+    if (cfg.origins.includes(origin)) return true
+    return /^chrome-extension:\/\/[a-p]{32}$/.test(origin)
+  }
+  app.use((req, res, next) => {
+    const origin = req.headers.origin
+    if (origin && corsAllowed(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin)
+      res.setHeader('Vary', 'Origin')
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS')
+    }
     if (req.method === 'OPTIONS') return res.sendStatus(204)
     next()
   })
@@ -132,7 +157,7 @@ export function createApp({ store, mailer, config = {} }) {
       await issueCode(user, purpose)
       return true
     } catch {
-      fail(res, 502, 'EMAIL_SEND_FAILED', 'We could not send the verification email. Try again in a moment.')
+      fail(res, 502, 'EMAIL_SEND_FAILED', 'Your account was created, but the verification email could not be sent. Use "Send the code again" to retry.')
       return false
     }
   }
@@ -157,7 +182,7 @@ export function createApp({ store, mailer, config = {} }) {
     if (!EMAIL_RE.test(String(email || ''))) return fail(res, 400, 'BAD_EMAIL', 'Enter a valid email address.')
     if (typeof password !== 'string' || password.length < 8) return fail(res, 400, 'WEAK_PASSWORD', 'The password must be at least 8 characters.')
     const clean = String(email).trim().toLowerCase()
-    if (await store.find('users', (u) => u.email === clean)) return fail(res, 409, 'EMAIL_TAKEN', 'An account with this email already exists.')
+    if (await store.find('users', (u) => u.email === clean)) return fail(res, 409, 'EMAIL_TAKEN', 'An account with this email already exists. Log in instead.')
     const pw = await hashPassword(password)
     const user = { id: randomUUID(), email: clean, passwordHash: pw, emailVerified: false, displayName: null, createdAt: now(), currentChallenge: null }
     await store.insert('users', user)

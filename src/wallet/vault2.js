@@ -48,6 +48,7 @@ export function createApi(baseUrl = DEFAULT_API_URL) {
     return data
   }
   return {
+    health: () => call('/health'),
     register: (email, password) => call('/api/v1/auth/register', { method: 'POST', body: { email, password } }),
     verifyEmail: (email, code) => call('/api/v1/auth/verify-email', { method: 'POST', body: { email, code } }),
     login: (email, password) => call('/api/v1/auth/login', { method: 'POST', body: { email, password } }),

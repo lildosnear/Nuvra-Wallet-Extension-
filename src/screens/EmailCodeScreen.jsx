@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { FlowStyles, TopLogo, ProgressDots } from '../components/FlowChrome'
+import { FlowStyles, TopLogo, ProgressDots, useSlowWait, SlowWaitNotice } from '../components/FlowChrome'
 
 /* Email verification code entry. Same visual language as the
    signup and login screens. Used twice: verifying the email at
    account creation, and the email proof in the recovery gate.
    Six boxes with auto submit, a shake on a wrong code, and a
    resend cooldown, matching the PIN screen's feel. */
-export default function EmailCodeScreen({ email, title, subtitle, onVerify, onResend, onBack, progress }) {
+export default function EmailCodeScreen({ email, title, subtitle, onVerify, onResend, onBack, progress, initialNotice }) {
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -15,6 +15,7 @@ export default function EmailCodeScreen({ email, title, subtitle, onVerify, onRe
   const [focused, setFocused] = useState(false)
   const boxesRef = useRef(null)
   const inputRef = useRef(null)
+  const slow = useSlowWait(busy)
 
   useEffect(() => {
     if (cooldown <= 0) return
@@ -121,6 +122,11 @@ export default function EmailCodeScreen({ email, title, subtitle, onVerify, onRe
           <div style={{ marginTop: 14, fontSize: 12.5, lineHeight: 1.5, color: '#FF8A5C',
             fontFamily: 'DM Sans,sans-serif' }}>{error}</div>
         )}
+        {initialNotice && !error && !resent && (
+          <div style={{ marginTop: 14, fontSize: 12.5, lineHeight: 1.5, color: '#FF8A5C',
+            fontFamily: 'DM Sans,sans-serif' }}>{initialNotice}</div>
+        )}
+        <SlowWaitNotice show={slow && !error} stops="verification" />
         {resent && !error && (
           <div style={{ marginTop: 14, fontSize: 12.5, lineHeight: 1.5, color: '#1FD090',
             fontFamily: 'DM Sans,sans-serif' }}>A new code is on its way to {email}.</div>

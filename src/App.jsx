@@ -5,7 +5,8 @@ import { vaultExists, isUnlocked, importVault, verifyLogin, unlockWithPin } from
 import {
   hasSplitWallet, splitWalletEmail, createSplitWallet, unlockSplitWithPin,
 } from './wallet/vault2.js'
-import { getApi, saveAccount, registerPasskey } from './wallet/account.js'
+import { getApi, saveAccount, registerPasskey, prewarmBackend } from './wallet/account.js'
+import { registerFailure, loginFailure } from './wallet/authErrors.js'
 
 // Screens
 import OnboardingScreen from './screens/OnboardingScreen'
@@ -41,6 +42,9 @@ export default function App() {
   const [selectedAsset, setSelectedAsset] = useState(null)
   // Track previous page for back navigation on sub-flows
   const [prevPage, setPrevPage] = useState(null)
+  // Signup entered from login's unverified route starts at the
+  // code step with a fresh code already requested.
+  const [signupAtCode, setSignupAtCode] = useState(false)
   // Full-screen success views (Send/Swap/Bridge) hide the bottom nav,
   // per the Figma design. Screens report via onSuccessView.
   const [navHidden, setNavHidden] = useState(false)
@@ -70,6 +74,12 @@ export default function App() {
     window.addEventListener('nuvra:session-changed', onSession)
     return () => { live = false; window.removeEventListener('nuvra:session-changed', onSession) }
   }, [])
+
+  // Wake the hosted backend as soon as an auth screen opens, so
+  // the sleep wake overlaps with typing, not the submit.
+  useEffect(() => {
+    if (page === 'onboarding' || page === 'signup' || page === 'login') prewarmBackend()
+  }, [page])
 
   const navigate = (dest) => {
     setPrevPage(page)
@@ -105,7 +115,7 @@ export default function App() {
         {page === 'onboarding' && (
           <div className="screen active" style={{ background: '#101010' }}>
             <OnboardingScreen
-              onDone={() => navigate('signup')}
+              onDone={() => { setSignupAtCode(false); navigate('signup') }}
               onHaveWallet={() => navigate('login')}
             />
           </div>
@@ -117,6 +127,8 @@ export default function App() {
           <div className="screen active" style={{ background: '#101010' }}>
             <SignUpScreen
               email={pendingCreds.current?.email || ''}
+              startAtCode={signupAtCode}
+              initialNotice={signupAtCode ? 'A new code is on its way. If it does not arrive, tap "Send the code again" below.' : ''}
               onRegister={async (creds) => {
                 pendingCreds.current = creds
                 try {
@@ -133,14 +145,23 @@ export default function App() {
                       await api.login(creds.email, creds.pw)
                     } catch (loginError) {
                       if (loginError.code === 'EMAIL_UNVERIFIED') {
-                        const api = await getApi()
-                        await api.resendVerifyEmail(creds.email)
-                        return { ok: true }
+                        try {
+                          const api = await getApi()
+                          await api.resendVerifyEmail(creds.email)
+                          return { ok: true, notice: 'This account was started earlier and still needs verifying. A new code is on its way.' }
+                        } catch (resendError) {
+                          return { ok: false, ...registerFailure(resendError) }
+                        }
                       }
                     }
-                    return { ok: false, error: 'An account with this email already exists. Log in instead.' }
+                    return { ok: false, ...registerFailure(e) }
                   }
-                  return { ok: false, error: e.message }
+                  const failure = registerFailure(e)
+                  // Account created, email failed: go to the code
+                  // screen where resend is one tap, with the
+                  // reason stated there.
+                  if (failure.action === 'code') return { ok: true, notice: failure.error }
+                  return { ok: false, ...failure }
                 }
               }}
               onVerifyCode={async (code) => {
@@ -195,14 +216,23 @@ export default function App() {
                       return { ok: true, next: 'pin' }
                     } catch { /* fall through to the backend error */ }
                   }
-                  return { ok: false, error: e.message }
+                  return { ok: false, ...loginFailure(e) }
                 }
+              }}
+              onVerifyEmail={async (email, pw) => {
+                pendingCreds.current = { email, pw }
+                try {
+                  const api = await getApi()
+                  await api.resendVerifyEmail(email)
+                } catch { /* code screen resend remains available */ }
+                setSignupAtCode(true)
+                navigate('signup')
               }}
               onDone={(next) => {
                 if (next === 'recovery') navigate('recovery')
                 else { setPinMode('unlock'); navigate('pin') }
               }}
-              onCreateAccount={() => navigate('signup')}
+              onCreateAccount={() => { setSignupAtCode(false); navigate('signup') }}
               onImport={() => navigate('import')}
             />
           </div>

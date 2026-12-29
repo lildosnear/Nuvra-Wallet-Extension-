@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import EmailCodeScreen from './EmailCodeScreen'
+import { useSlowWait, SlowWaitNotice } from '../components/FlowChrome'
 
 /* ── shared input row styles ── */
 const S = {
@@ -110,16 +111,21 @@ function StepCreateAccount({ onNext, onAlreadyHave }) {
   const [cf,      setCf]      = useState('')
   const [focusF,  setFocusF]  = useState(null)
   const [error,   setError]   = useState('')
+  const [action,  setAction]  = useState(null)
   const [busy,    setBusy]    = useState(false)
+  const slow = useSlowWait(busy)
 
   const valid = email.includes('@') && pw.length >= 8 && cf === pw
 
   const attempt = async () => {
     if (!valid || busy) return
-    setBusy(true); setError('')
+    setBusy(true); setError(''); setAction(null)
     const res = await onNext({ email, pw })
     setBusy(false)
-    if (!res || !res.ok) setError((res && res.error) || 'The account could not be created. Try again.')
+    if (!res || !res.ok) {
+      setError((res && res.error) || 'The account could not be created. Try again.')
+      setAction((res && res.action) || null)
+    }
   }
   const mismatch = cf.length > 0 && cf !== pw
 
@@ -196,6 +202,14 @@ function StepCreateAccount({ onNext, onAlreadyHave }) {
           <div style={{ marginTop:14, fontSize:12.5, lineHeight:1.5, color:'#FF8A5C',
             fontFamily:'DM Sans,sans-serif' }}>{error}</div>
         )}
+        {action === 'login' && (
+          <div onClick={onAlreadyHave}
+            style={{ marginTop:10, fontSize:13, fontWeight:600, color:'#EC641D',
+              fontFamily:'DM Sans,sans-serif', cursor:'pointer' }}>
+            Log in instead
+          </div>
+        )}
+        <SlowWaitNotice show={slow && !error} stops="signup" />
 
       </div>
 
@@ -347,8 +361,9 @@ function StepReferral({ onNext, onSkip }) {
 /* ════════════════════════════════════════════
    ROOT SignUpScreen
 ════════════════════════════════════════════ */
-export default function SignUpScreen({ onDone, onBack, onLogin, onRegister, onVerifyCode, onResendCode, email }) {
-  const [step, setStep] = useState(0) // 0 = create account, 1 = email code, 2 = referral
+export default function SignUpScreen({ onDone, onBack, onLogin, onRegister, onVerifyCode, onResendCode, email, startAtCode, initialNotice }) {
+  const [step, setStep] = useState(startAtCode ? 1 : 0) // 0 = create account, 1 = email code, 2 = referral
+  const [notice, setNotice] = useState(initialNotice || '')
 
   const cls = (i) => `screen ${i === step ? 'active' : i < step ? 'left' : 'right'}`
 
@@ -368,7 +383,7 @@ export default function SignUpScreen({ onDone, onBack, onLogin, onRegister, onVe
           <StepCreateAccount
             onNext={async (creds) => {
               const res = await onRegister(creds)
-              if (res && res.ok) setStep(1)
+              if (res && res.ok) { setNotice(res.notice || ''); setStep(1) }
               return res
             }}
             onAlreadyHave={onLogin || onBack}
@@ -379,6 +394,7 @@ export default function SignUpScreen({ onDone, onBack, onLogin, onRegister, onVe
         <div className={cls(1)} style={{ background:'#101010' }}>
           <EmailCodeScreen
             email={email}
+            initialNotice={notice}
             onVerify={async (code) => {
               const res = await onVerifyCode(code)
               if (res && res.ok) setStep(2)

@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 
 /* Shared pieces for the screens that are not in the Figma design
    (email code, passkey, recovery), built from the design's own
@@ -57,6 +57,32 @@ export function ProgressDots({ step, total }) {
           transition: 'width 0.35s cubic-bezier(0.22,1,0.36,1), background 0.35s',
         }} />
       ))}
+    </div>
+  )
+}
+
+/* True once a request has been running long enough that the
+   hosted backend is probably waking from sleep. */
+export function useSlowWait(busy, afterMs = 4000) {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    if (!busy) { setSlow(false); return }
+    const t = setTimeout(() => setSlow(true), afterMs)
+    return () => clearTimeout(t)
+  }, [busy, afterMs])
+  return slow
+}
+
+/* Honest waiting copy for a waking server. Closing the popup
+   kills the in-flight request, so the copy says to keep it open
+   and names what closing would stop. */
+export function SlowWaitNotice({ show, stops }) {
+  if (!show) return null
+  return (
+    <div style={{ marginTop: 14, fontSize: 12.5, lineHeight: 1.5,
+      color: 'rgba(255,255,255,0.55)', fontFamily: 'DM Sans,sans-serif' }}>
+      The server is waking up. This can take up to a minute.
+      Keep this popup open, closing it stops {stops}.
     </div>
   )
 }

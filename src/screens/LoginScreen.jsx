@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import { useSlowWait, SlowWaitNotice } from '../components/FlowChrome'
 
 /* ── shared input row styles (same as SignUpScreen) ── */
 const S = {
@@ -90,21 +91,26 @@ function TopLogo() {
    Login — same design as Create an Account,
    email + password only
 ════════════════════════════════════════════ */
-export default function LoginScreen({ onDone, onCreateAccount, onLogin, onImport }) {
+export default function LoginScreen({ onDone, onCreateAccount, onLogin, onImport, onVerifyEmail }) {
   const [email,  setEmail]  = useState('')
   const [pw,     setPw]     = useState('')
   const [focusF, setFocusF] = useState(null)
   const [error,  setError]  = useState('')
+  const [action, setAction] = useState(null)
   const [busy,   setBusy]   = useState(false)
+  const slow = useSlowWait(busy)
 
   const attempt = async () => {
     if (!valid || busy) return
     if (!onLogin) { onDone(); return }
-    setBusy(true); setError('')
+    setBusy(true); setError(''); setAction(null)
     const res = await onLogin(email, pw)
     setBusy(false)
     if (res && res.ok) onDone(res.next)
-    else setError((res && res.error) || 'That email or password is not correct.')
+    else {
+      setError((res && res.error) || 'That email or password is not correct.')
+      setAction((res && res.action) || null)
+    }
   }
 
   const valid = email.includes('@') && pw.length >= 6
@@ -165,6 +171,14 @@ export default function LoginScreen({ onDone, onCreateAccount, onLogin, onImport
           <div style={{ marginTop:14, fontSize:12.5, lineHeight:1.5, color:'#FF8A5C',
             fontFamily:'DM Sans,sans-serif' }}>{error}</div>
         )}
+        {action === 'verify' && onVerifyEmail && (
+          <div onClick={() => onVerifyEmail(email, pw)}
+            style={{ marginTop:10, fontSize:13, fontWeight:600, color:'#EC641D',
+              fontFamily:'DM Sans,sans-serif', cursor:'pointer' }}>
+            Send a new code and verify
+          </div>
+        )}
+        <SlowWaitNotice show={slow && !error} stops="login" />
 
       </div>
 
@@ -185,7 +199,7 @@ export default function LoginScreen({ onDone, onCreateAccount, onLogin, onImport
             boxShadow: valid ? '0 8px 24px rgba(236,100,29,0.35)' : 'none',
           }}
         >
-          Login
+          {busy ? 'Logging in…' : 'Login'}
         </button>
 
         <button

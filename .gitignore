@@ -1,4 +1,5 @@
 /dist
 dist
+dist-web
 .env
 node_modules

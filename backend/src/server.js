@@ -15,10 +15,17 @@ const app = createApp({
   store,
   mailer,
   config: {
-    // Passkey RP ids this server accepts: the published extension
-    // id in production. NUVRA_RP_IDS is a comma separated list.
-    rpIDs: (process.env.NUVRA_RP_IDS || process.env.NUVRA_RP_ID || 'localhost').split(','),
-    origins: (process.env.NUVRA_ORIGINS || 'http://localhost:8787').split(','),
+    // Passkey RP ids this server accepts, comma separated:
+    // the published extension id in production, plus the
+    // hosted web build's hostname for the tester round, for
+    // example NUVRA_RP_IDS=nuvra-wallet-app.onrender.com
+    rpIDs: (process.env.NUVRA_RP_IDS || process.env.NUVRA_RP_ID || 'localhost')
+      .split(',').map((s) => s.trim()).filter(Boolean),
+    // Web origins allowed by CORS and passkey verification,
+    // comma separated, for example
+    // NUVRA_ORIGINS=https://nuvra-wallet-app.onrender.com
+    origins: (process.env.NUVRA_ORIGINS || 'http://localhost:8787')
+      .split(',').map((s) => s.trim()).filter(Boolean),
     // Tester round only: accept any unpacked extension id until
     // the testers' ids are known and pinned in NUVRA_RP_IDS.
     devAnyExtension: process.env.NUVRA_DEV_ANY_EXTENSION === '1',
