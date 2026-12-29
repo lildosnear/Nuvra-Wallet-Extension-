@@ -1,10 +1,11 @@
-# Render blueprint for Nuvra (tester round): the backend plus
-# the hosted web build phone testers open from a link, no zip.
+# Render blueprint for Nuvra (tester round): backend only.
+# Phone testers use the extension (zip now, Chrome Web Store
+# when approved); the hosted web version was retired
+# 2026-12-29 and must not be created by a blueprint sync.
 # Backend free web service sleeps after about 15 minutes idle
 # and takes about a minute to wake; data lives in Neon
-# Postgres, so sleep and restarts lose nothing. The static
-# site does not sleep. Secrets are set in the Render
-# dashboard (sync: false), never in this file.
+# Postgres, so sleep and restarts lose nothing. Secrets are
+# set in the Render dashboard (sync: false), never here.
 services:
   - type: web
     name: nuvra-backend
@@ -30,31 +31,10 @@ services:
       # NUVRA_RP_IDS and remove this.
       - key: NUVRA_DEV_ANY_EXTENSION
         value: "1"
-      # Hosted web build access. Set both in the dashboard to
-      # the static site's real address once Render assigns it
-      # (a suffix is added if the name is taken), for example:
-      #   NUVRA_RP_IDS=nuvra-wallet-app.onrender.com
-      #   NUVRA_ORIGINS=https://nuvra-wallet-app.onrender.com
-      # Without these the web build loads but the backend
-      # refuses its calls and its passkeys.
+      # Passkey relying party ids to pin: tester extension ids
+      # now, the published store extension id after approval.
+      # Set in the dashboard; empty is fine while the dev flag
+      # above is on.
       - key: NUVRA_RP_IDS
         sync: false
-      - key: NUVRA_ORIGINS
-        sync: false
       # PORT is injected by Render; the backend binds it.
-  # Hosted web build: same app as the extension, served as a
-  # normal page so phone testers just open the link. Free
-  # static site, no sleep. The API address is baked in at
-  # build time.
-  - type: web
-    name: nuvra-wallet-app
-    runtime: static
-    buildCommand: npm ci && npm run build:web
-    staticPublishPath: ./dist-web
-    envVars:
-      - key: VITE_NUVRA_API_URL
-        value: https://nuvra-backend-wqjq.onrender.com
-    routes:
-      - type: rewrite
-        source: /*
-        destination: /index.html
