@@ -37,4 +37,10 @@ services:
       # above is on.
       - key: NUVRA_RP_IDS
         sync: false
+      # BOB Gateway API key for the bridge reads proxy. Server
+      # side only, pasted in the dashboard from secure storage
+      # or the BOB dashboard, never in chat or the repo. The
+      # proxy works keyless until this is set.
+      - key: BOB_GATEWAY_API_KEY
+        sync: false
       # PORT is injected by Render; the backend binds it.

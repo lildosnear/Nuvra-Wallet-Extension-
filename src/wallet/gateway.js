@@ -9,8 +9,35 @@
 // API shapes from the official docs and the @gobob/bob-sdk 6.8.0
 // type definitions: GET /v4/get-routes -> RouteInfo[],
 // GET /v4/get-quote -> { onramp | offramp | tokenSwap }.
+//
+// Reads go through the Nuvra backend proxy, never direct:
+// the Gateway host started answering direct browser calls
+// with a Cloudflare 403 (2026-12-29), and the Gateway API
+// key must stay server side in any case. The backend base
+// follows the same override as the account API.
 
-export const GATEWAY_BASE = 'https://gateway-api-mainnet.gobob.xyz'
+import { DEFAULT_API_URL } from './vault2.js'
+import { storage } from './vault.js'
+
+async function backendBase() {
+  const override = await storage.get('nuvra:apiUrl')
+  return override || DEFAULT_API_URL
+}
+
+async function bridgeRead(path) {
+  const base = await backendBase()
+  let res
+  try {
+    res = await fetch(`${base}${path}`)
+  } catch {
+    throw new Error('The bridge could not be reached. Check your connection and try again.')
+  }
+  const body = await res.json().catch(() => null)
+  if (!res.ok) {
+    throw new Error(body?.error?.message || `Bridge unavailable right now (${res.status}). Try again in a moment.`)
+  }
+  return body
+}
 export const BTC_TOKEN = '0x0000000000000000000000000000000000000000'
 
 // Curated bridge pairs. A pair is only offered when the live routes
@@ -128,9 +155,9 @@ export function cataloguePairs(routes) {
 }
 
 export async function fetchRoutes() {
-  const res = await fetch(`${GATEWAY_BASE}/v4/get-routes`)
-  if (!res.ok) throw new Error(`routes read failed (${res.status})`)
-  return res.json()
+  const routes = await bridgeRead('/api/v1/bridge/routes')
+  if (!Array.isArray(routes)) throw new Error('Bridge unavailable right now. Try again in a moment.')
+  return routes
 }
 
 // Human amount string -> smallest unit string. Pure.
@@ -176,11 +203,5 @@ export async function fetchQuote({ pair, amount, sender, recipient, refundAddres
   })
   if (sender) params.set('sender', sender)
   if (refundAddress) params.set('refundAddress', refundAddress)
-  const res = await fetch(`${GATEWAY_BASE}/v4/get-quote?${params}`)
-  if (!res.ok) {
-    let detail = ''
-    try { detail = (await res.json())?.message || '' } catch { /* keep status only */ }
-    throw new Error(detail || `quote failed (${res.status})`)
-  }
-  return normaliseQuote(await res.json(), pair)
+  return normaliseQuote(await bridgeRead(`/api/v1/bridge/quote?${params}`), pair)
 }

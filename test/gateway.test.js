@@ -43,7 +43,7 @@ test('onramp quote normalises to screen values', () => {
   assert.equal(q.slippageBps, 100)
 })
 
-test('fetchQuote builds the documented request', async () => {
+test('fetchQuote builds the documented request through the backend proxy', async () => {
   let seen = ''
   globalThis.fetch = async (url) => {
     seen = String(url)
@@ -64,7 +64,8 @@ test('fetchQuote builds the documented request', async () => {
   const q = await fetchQuote({
     pair, amount: '250', sender: '0xabc', recipient: 'bc1ptest', refundAddress: '0xabc',
   })
-  assert.ok(seen.includes('/v4/get-quote?'))
+  assert.ok(seen.includes('/api/v1/bridge/quote?'))
+  assert.ok(!seen.includes('gobob.xyz'))
   assert.ok(seen.includes('srcChain=base'))
   assert.ok(seen.includes('dstChain=bitcoin'))
   assert.ok(seen.includes('amount=250000000'))
@@ -133,4 +134,22 @@ test('every catalogue token has an icon and bundled icons exist on disk', async 
     if (['CASHCAT', 'cbBTC', 'PONS', 'SFI', 'USDG', 'W0G'].includes(t.symbol)) continue
     assert.equal(t.logo, `/perps/${t.symbol}.png`, `robinhood ${t.symbol} logo`)
   }
+})
+
+test('fetchRoutes reads through the backend proxy and surfaces its error copy', async () => {
+  const { fetchRoutes } = await import('../src/wallet/gateway.js')
+  let seen = ''
+  globalThis.fetch = async (url) => {
+    seen = String(url)
+    return { ok: true, json: async () => [{ srcChain: 'bitcoin' }] }
+  }
+  assert.deepEqual(await fetchRoutes(), [{ srcChain: 'bitcoin' }])
+  assert.ok(seen.includes('/api/v1/bridge/routes'))
+  assert.ok(!seen.includes('gobob.xyz'))
+
+  globalThis.fetch = async () => ({
+    ok: false, status: 502,
+    json: async () => ({ error: { code: 'GATEWAY_UPSTREAM', message: 'The bridge routes could not be read right now (Gateway answered 403). Try again in a moment.' } }),
+  })
+  await assert.rejects(fetchRoutes(), /Gateway answered 403/)
 })

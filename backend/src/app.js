@@ -14,6 +14,7 @@ import {
   generateAuthenticationOptions, verifyAuthenticationResponse,
 } from '@simplewebauthn/server'
 import { hashPassword, verifyPassword, newCode, hashCode, newToken, hashToken } from './security.js'
+import { createGatewayProxy } from './gatewayProxy.js'
 
 const ACCESS_MS = 15 * 60 * 1000
 const REFRESH_MS = 30 * 24 * 60 * 60 * 1000
@@ -175,6 +176,15 @@ export function createApp({ store, mailer, config = {} }) {
   }
 
   app.get('/health', (req, res) => res.json({ ok: true, service: 'nuvra-backend' }))
+
+  // ── Bridge reads (BOB Gateway proxy) ─────────────────────────
+  // Public reads, rate limited and briefly cached in the
+  // proxy; the Gateway key stays server side. See
+  // gatewayProxy.js for why direct browser calls stopped
+  // working and what is deliberately not proxied.
+  const gateway = createGatewayProxy(config.gateway || {})
+  app.get('/api/v1/bridge/routes', (req, res) => gateway.routes(req, res, fail))
+  app.get('/api/v1/bridge/quote', (req, res) => gateway.quote(req, res, fail))
 
   // ── Accounts ──────────────────────────────────────────────────
   app.post('/api/v1/auth/register', async (req, res) => {

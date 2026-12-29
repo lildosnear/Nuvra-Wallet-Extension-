@@ -29,6 +29,11 @@ const app = createApp({
     // Tester round only: accept any unpacked extension id until
     // the testers' ids are known and pinned in NUVRA_RP_IDS.
     devAnyExtension: process.env.NUVRA_DEV_ANY_EXTENSION === '1',
+    // BOB Gateway bridge reads proxy. The key is server side
+    // only: set BOB_GATEWAY_API_KEY in the host dashboard,
+    // never in the repo, the bundle, or chat. Unset still
+    // works keyless, without integrator pricing.
+    gateway: { apiKey: process.env.BOB_GATEWAY_API_KEY || '' },
   },
 })
 
@@ -44,5 +49,5 @@ try {
 }
 
 app.listen(port, '0.0.0.0', () => {
-  console.log(`nuvra-backend listening on port ${port} (store: ${store.kind}, mailer: ${mailer.kind})`)
+  console.log(`nuvra-backend listening on port ${port} (store: ${store.kind}, mailer: ${mailer.kind}, gateway key: ${process.env.BOB_GATEWAY_API_KEY ? 'set' : 'unset, keyless'})`)
 })
